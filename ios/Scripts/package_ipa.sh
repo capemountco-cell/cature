@@ -1,0 +1,41 @@
+#!/bin/bash
+# Validates a built Cature.app (device build) and packages it as an unsigned .ipa.
+# Usage: package_ipa.sh <path/to/Cature.app> <output directory>
+set -euo pipefail
+APP="$1"; OUT="$2"
+fail() { echo "::error::$1"; exit 1; }
+
+[ -d "$APP" ] || fail "App bundle not found at $APP"
+PLIST="$APP/Info.plist"
+[ -f "$PLIST" ] || fail "Info.plist missing from app bundle"
+EXEC_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")
+BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$PLIST")
+VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")
+MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$PLIST")
+PLATFORM=$(/usr/libexec/PlistBuddy -c "Print :CFBundleSupportedPlatforms:0" "$PLIST")
+BIN="$APP/$EXEC_NAME"
+[ -f "$BIN" ] || fail "Executable $EXEC_NAME missing"
+ARCHS=$(lipo -archs "$BIN")
+echo "Bundle id:   $BUNDLE_ID"
+echo "Version:     $VERSION"
+echo "Minimum iOS: $MIN_OS"
+echo "Platform:    $PLATFORM"
+echo "Archs:       $ARCHS"
+[ "$PLATFORM" = "iPhoneOS" ] || fail "Not a physical-device build (platform is $PLATFORM)"
+[ "$ARCHS" = "arm64" ] || fail "Expected a single arm64 slice, found: $ARCHS"
+xcrun vtool -show-build "$BIN" | grep -q "platform IOS$" || xcrun vtool -show-build "$BIN" | grep -qi "platform ios" || fail "Mach-O is not built for iOS devices"
+if xcrun vtool -show-build "$BIN" | grep -qi "simulator"; then fail "Mach-O is a simulator build"; fi
+/usr/libexec/PlistBuddy -c "Print :NSCameraUsageDescription" "$PLIST" >/dev/null || fail "NSCameraUsageDescription missing"
+/usr/libexec/PlistBuddy -c "Print :NSPhotoLibraryAddUsageDescription" "$PLIST" >/dev/null || fail "NSPhotoLibraryAddUsageDescription missing"
+[ -f "$APP/default.metallib" ] || fail "default.metallib (Core Image kernels) missing"
+[ -f "$APP/Assets.car" ] || fail "Assets.car missing"
+if grep -aq "service_role" "$BIN"; then fail "A service-role marker was found in the binary"; fi
+
+rm -rf "$OUT/Payload" "$OUT/Cature.ipa"
+mkdir -p "$OUT/Payload"
+cp -R "$APP" "$OUT/Payload/Cature.app"
+# Unsigned: remove any stray signature or provisioning so Sideloadly signs from a clean bundle.
+rm -rf "$OUT/Payload/Cature.app/_CodeSignature" "$OUT/Payload/Cature.app/embedded.mobileprovision"
+(cd "$OUT" && zip -qry Cature.ipa Payload && rm -rf Payload)
+(cd "$OUT" && shasum -a 256 Cature.ipa | tee Cature.ipa.sha256)
+ls -lh "$OUT/Cature.ipa"
