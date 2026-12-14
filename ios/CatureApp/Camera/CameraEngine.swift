@@ -197,13 +197,8 @@ final class CameraEngine: NSObject, ObservableObject {
         proRAWFormat = raw.first { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }
         rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
 
-        if let c = videoOutput.connection(with: .video) {
-            if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
-            if c.isVideoMirroringSupported {
-                c.automaticallyAdjustsVideoMirroring = false
-                c.isVideoMirrored = lens.isFront
-            }
-        }
+        reorientAttempts = 0
+        orientViewfinder(front: lens.isFront)
         let f = device.activeFormat
         let caps = CameraCapabilities(
             supportsBayerRAW: bayerFormat != nil,
@@ -226,6 +221,24 @@ final class CameraEngine: NSObject, ObservableObject {
             if !caps.hasFlash { e.flashMode = .off }
         }
     }
+
+    /// Upright, portrait viewfinder frames for whichever camera is active. Session queue.
+    /// Mirroring goes first: on the front camera, changing it after the angle can leave the
+    /// frames in the sensor's landscape orientation.
+    private func orientViewfinder(front: Bool) {
+        guard let c = videoOutput.connection(with: .video) else { return }
+        if c.isVideoMirroringSupported {
+            c.automaticallyAdjustsVideoMirroring = false
+            c.isVideoMirrored = front
+        }
+        if c.isVideoRotationAngleSupported(Self.portraitAngle) { c.videoRotationAngle = Self.portraitAngle }
+        reorientPending = false
+    }
+
+    private static let portraitAngle: CGFloat = 90
+    /// Set on the video queue when a sideways frame arrives; cleared once the session queue re-orients.
+    private var reorientPending = false
+    private var reorientAttempts = 0
 
     private func startReadout() {
         readoutTimer?.invalidate()
@@ -526,11 +539,11 @@ final class CameraEngine: NSObject, ObservableObject {
             if format != .bracketedRAW, self.photoOutput.supportedFlashModes.contains(flash) { settings.flashMode = flash }
             if let connection = self.photoOutput.connection(with: .video) {
                 let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture ?? 90
-                if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
                 if connection.isVideoMirroringSupported {
                     connection.automaticallyAdjustsVideoMirroring = false
                     connection.isVideoMirrored = device.position == .front
                 }
+                if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
             }
 
             let nominal = plan.bracketBiases
@@ -569,6 +582,19 @@ final class CameraEngine: NSObject, ObservableObject {
 extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        // The screen is portrait: a landscape frame means the connection lost its rotation
+        // (seen after switching to the front camera). Fix it rather than show it sideways.
+        // After a few tries, show the frames as they come rather than a black viewfinder.
+        if CVPixelBufferGetWidth(buffer) > CVPixelBufferGetHeight(buffer), connection.isVideoRotationAngleSupported(Self.portraitAngle),
+           reorientAttempts < 3 || reorientPending {
+            if !reorientPending {
+                reorientPending = true; reorientAttempts += 1
+                let camera = connection.inputPorts.lazy.compactMap { ($0.input as? AVCaptureDeviceInput)?.device }.first
+                let front = camera?.position == .front
+                sessionQueue.async { [weak self] in self?.orientViewfinder(front: front) }
+            }
+            return
+        }
         onFrame?(buffer)
     }
 }
