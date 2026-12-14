@@ -310,9 +310,9 @@ struct CornerDial: View {
                 disc
                 ticks.rotationEffect(.degrees(tickTurn))
                 if target != nil { indexMark }
+                moreCorner
                 tabs
                 ring
-                cornerButton.offset(x: side * 42, y: -58)
                 if showsPill { pill.offset(offset(angle: 45, distance: radius + 50)) }
             }
             .frame(width: radius * 2, height: radius * 2)
@@ -355,14 +355,26 @@ struct CornerDial: View {
         }
     }
 
-    /// The small button in the corner: back to automatic for whatever the ring is showing.
-    @ViewBuilder private var cornerButton: some View {
-        switch group {
-        case .light: autoButton
-        case .look: autoLookChip
-        default: EmptyView()
+    /// The corner itself, as on the Standard dial: More (albums, rolls, settings, and the switch
+    /// back to the Standard dial). The easiest place on the screen to hit; green while pressed.
+    private var moreCorner: some View {
+        Button {
+            Haptics.tap()
+            app.showMore = true
+        } label: {
+            DialSlice(from: 0, to: 90, inner: 0, outer: Self.cornerRadius, leading: leading)
+                .fill(Theme.frost)
+                .frame(width: Self.cornerRadius, height: Self.cornerRadius)
+                .contentShape(DialSlice(from: 0, to: 90, inner: 0, outer: Self.cornerRadius, leading: leading))
         }
+        .buttonStyle(MoreCornerStyle(leading: leading, radius: Self.cornerRadius))
+        .offset(x: side * Self.cornerRadius / 2, y: -Self.cornerRadius / 2)
+        .accessibilityLabel("More")
+        .accessibilityHint("Albums, rolls, settings and the Standard dial")
+        .accessibilityIdentifier("dial.more")
     }
+
+    static let cornerRadius: CGFloat = 88
 
     private func spot(_ index: Int, of count: Int, from: Double, to: Double, inset: CGFloat) -> CGSize {
         let angle: Double = DialMath.spread(index: index, count: count, from: from, to: to)
@@ -383,15 +395,6 @@ struct CornerDial: View {
         }
     }
 
-    private var autoLookChip: some View {
-        let locked: Bool = camera.isLookLocked
-        return chip(id: "dial.autoLook", label: "Auto look", selected: camera.isAutoLookActive, enabled: !locked, size: 44, content: {
-            Text("A").font(Theme.mono(14, weight: .bold))
-        }, action: {
-            Haptics.tap()
-            camera.enableAutoLook()
-        })
-    }
 
     private var allLooksChip: some View {
         chip(id: "looksButton", label: "All looks", selected: false, content: { Text("All") }, action: { go(.looks) })
@@ -549,10 +552,13 @@ struct CornerDial: View {
 
     private func parameterChip(_ item: DialParameter) -> some View {
         chip(id: "dial." + item.rawValue, label: item.title, selected: item == parameter, content: { twoLine(item.short, valueLabel(item)) }, action: {
+            // Tapping the control already being turned puts it back to automatic (exposure to 0).
+            if item == parameter { resetToAuto(); syncFromDevice(); return }
             Haptics.tick()
             syncFromDevice()
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { parameter = item }
         })
+        .accessibilityHint(item == parameter ? (item == .exposure ? "Double-tap to reset to 0" : "Double-tap to set to automatic") : "")
     }
 
     @ViewBuilder private func toolChip(_ item: Tool) -> some View {
@@ -588,37 +594,39 @@ struct CornerDial: View {
     }
 
     /// The value under the mark, shown just outside the dial.
+    /// The readout. In Light and Look it is also the way back to automatic: tap it to reset.
     private var pill: some View {
-        VStack(spacing: 1) {
-            Text(readoutTitle).font(Theme.label(10)).tracking(1.2).foregroundStyle(Color.white.opacity(0.85))
-                .lineLimit(1).minimumScaleFactor(0.7)
-            Text(readoutValue)
-                .font(readoutIsNumber ? Theme.mono(17) : Theme.body(14, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .contentTransition(.numericText())
-        }
-        .padding(.horizontal, 10)
-        .frame(width: 140, height: 48)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.22)))
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-
-    private var autoButton: some View {
-        Button(action: resetToAuto) {
-            Text(parameter == .exposure ? "0" : "A")
-                .font(Theme.mono(14, weight: .bold))
-                .foregroundStyle(Color.white)
-                .frame(width: Theme.minTouch, height: Theme.minTouch)
-                .background(Circle().fill(Theme.frost))
-                .contentShape(Circle())
+        Button {
+            if group == .look { Haptics.tap(); camera.enableAutoLook() } else { resetToAuto(); syncFromDevice() }
+        } label: {
+            VStack(spacing: 1) {
+                Text(readoutTitle).font(Theme.label(10)).tracking(1.2).foregroundStyle(Color.white.opacity(0.85))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Text(readoutValue)
+                    .font(readoutIsNumber ? Theme.mono(17) : Theme.body(14, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .contentTransition(.numericText())
+                Text(resetLabel).font(Theme.label(9)).tracking(0.8).foregroundStyle(Color.white.opacity(0.6)).lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 150, height: 58)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22)))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(parameter == .exposure ? "Reset exposure" : "\(parameter.title) automatic")
+        .disabled(group == .look && (camera.isLookLocked || camera.isAutoLookActive))
+        .accessibilityLabel("\(readoutTitle.capitalized) \(readoutValue)")
+        .accessibilityHint(resetLabel.capitalized)
         .accessibilityIdentifier("dial.auto")
     }
+
+    private var resetLabel: String {
+        if group == .look { return camera.isAutoLookActive || camera.isLookLocked ? "" : "TAP FOR AUTO LOOK" }
+        return parameter == .exposure ? "TAP TO RESET" : "TAP FOR AUTO"
+    }
+
 
     private func sweep(corner: CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .global)
@@ -633,5 +641,23 @@ struct CornerDial: View {
                 if stepNow != lastStep { lastStep = stepNow; Haptics.tick() }
             }
             .onEnded { _ in lastAngle = nil }
+    }
+}
+
+/// The corner slice turns green while pressed, like the Standard dial's.
+private struct MoreCornerStyle: ButtonStyle {
+    let leading: Bool
+    let radius: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay {
+                if configuration.isPressed {
+                    DialSlice(from: 0, to: 90, inner: 0, outer: radius, leading: leading)
+                        .fill(Color(hex: 0x4ADE80))
+                        .frame(width: radius, height: radius)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }

@@ -74,6 +74,21 @@ final class CatureUITests: XCTestCase {
         }
     }
 
+    func testAdvancedDialCornerLeadsBackToStandard() {
+        let app = launch(advanced: true)
+        let menu = app.buttons["menuButton"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30))
+        menu.tap()
+        let corner = app.buttons["dial.more"]
+        XCTAssertTrue(corner.waitForExistence(timeout: 10), "The advanced dial needs the same corner as the standard one")
+        XCTAssertGreaterThanOrEqual(corner.frame.width, 60)
+        corner.tap()
+        let standard = app.buttons["dialStandard"]
+        XCTAssertTrue(standard.waitForExistence(timeout: 10))
+        standard.tap()
+        XCTAssertTrue(standard.isSelected)
+    }
+
     func testGoHoldsAlbumsRollsAndSettings() {
         let app = launch(advanced: true)
         openDial(app, group: "go")
