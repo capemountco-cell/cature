@@ -138,15 +138,33 @@ public enum SceneIntelligence {
         return ExposureAdvice(biasDelta: 0, message: nil, suggestFusion: wideRange)
     }
 
+    /// Light falling on the scene as EV at ISO 100, from the camera's own exposure. Independent of how
+    /// bright the camera made the picture: about 15 in sun, 7 in a lit room, 3 on a lit street at
+    /// night and 0 or below in a dark room. `bias` is the exposure compensation in force.
+    public static func sceneEV100(iso: Double, shutterSeconds: Double, aperture: Double, bias: Double = 0) -> Double? {
+        guard iso > 0, shutterSeconds > 0, aperture > 0 else { return nil }
+        return log2(aperture * aperture / shutterSeconds) - log2(iso / 100) + bias
+    }
+
+    /// Scene EV below which a scene is treated as night however bright the camera rendered it.
+    public static let nightEV: Double = 4.5
+    /// Scene EV below which warm light reads as a lamp-lit interior.
+    public static let interiorEV: Double = 7.5
+
     /// Combines classifier labels (identifier -> confidence) with image statistics into one scene kind.
+    /// `sceneEV` (from `sceneEV100`) is the most reliable night signal: phones brighten night scenes,
+    /// so the picture alone often looks like dusk. Without it (imports) the picture's statistics decide.
     public static func classify(labels: [String: Double], faceCount: Int, histogram h: Histogram,
-                                colorTemperature: Double?, hourOfDay: Int?) -> SceneKind {
+                                colorTemperature: Double?, hourOfDay: Int?, sceneEV: Double? = nil) -> SceneKind {
         func score(_ keys: [String]) -> Double { keys.reduce(0) { max($0, labels[$1] ?? 0) } }
-        let dark = h.sampleCount > 0 && h.meanLuma < 0.16 && h.fraction(0...8) > 0.5
+        let darkPicture = h.sampleCount > 0 && h.meanLuma < 0.16 && h.fraction(0...8) > 0.5
+        let dark: Bool
+        if let ev = sceneEV { dark = ev < nightEV || (ev < interiorEV && darkPicture) } else { dark = darkPicture }
         if faceCount > 0 && faceCount <= 3 { return .portrait }
         if score(["food", "meal", "dish", "dessert", "drink", "fruit", "vegetable"]) > 0.5 { return .food }
         if dark { return .night }
-        if let k = colorTemperature, k < 3600, score(["indoor", "interior_room", "restaurant", "bar"]) > 0.3 || h.meanLuma < 0.3 { return .tungstenInterior }
+        let dimLight = sceneEV.map { $0 < interiorEV } ?? (h.meanLuma < 0.3)
+        if let k = colorTemperature, k < 3600, score(["indoor", "interior_room", "restaurant", "bar"]) > 0.3 || dimLight { return .tungstenInterior }
         if h.sampleCount > 0 && h.highlightClipping > 0.04 && h.fraction(0...6) > 0.35 {
             return faceCount > 0 ? .backlit : .highContrast
         }

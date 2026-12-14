@@ -88,11 +88,14 @@ final class CameraModel: ObservableObject {
         toast = "Auto look is on. Silver picks the film for each scene."
     }
 
-    /// Applies the film Cature picked for `kind`. Does not touch the user's own last choice.
+    /// Applies the film Cature picked for `kind`, adapted to the scene (night scenes get their
+    /// shadows back; see `NightCalibration`). Does not touch the user's own last choice.
     private func applyAutoLook(for kind: SceneKind) {
         let picks = SceneIntelligence.recommendedProfiles(for: kind, favorites: settings.favoriteProfileIDs, usage: settings.profileUsage)
-        guard let id = picks.first, let p = ProfileLibrary.profile(id: id), p.id != profile.id || recipeName != nil else { return }
-        profile = p; edits = EditParameters(); recipeName = nil
+        let adapted = SceneIntelligence.autoEdits(for: kind, histogram: histogram)
+        guard let id = picks.first, let p = ProfileLibrary.profile(id: id),
+              p.id != profile.id || recipeName != nil || edits != adapted else { return }
+        profile = p; edits = adapted; recipeName = nil
         pushLook()
         Haptics.tick()
     }
@@ -133,8 +136,10 @@ final class CameraModel: ObservableObject {
     private func sceneDidUpdate(_ result: SceneAnalyzer.Result) {
         guard settings.sceneSuggestions || isAutoLookActive else { suggestedProfileID = nil; return }
         let hour = Calendar.current.component(.hour, from: Date())
+        let r = engine.readout
+        let ev = SceneIntelligence.sceneEV100(iso: r.iso, shutterSeconds: r.shutterSeconds, aperture: r.aperture, bias: r.bias)
         let kind = SceneIntelligence.classify(labels: result.labels, faceCount: result.faceCount, histogram: histogram,
-                                              colorTemperature: engine.readout.kelvin > 0 ? engine.readout.kelvin : nil, hourOfDay: hour)
+                                              colorTemperature: r.kelvin > 0 ? r.kelvin : nil, hourOfDay: hour, sceneEV: ev)
         scene = kind
         if isAutoLookActive {
             suggestedProfileID = nil

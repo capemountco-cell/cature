@@ -491,4 +491,65 @@ final class AnalysisTests: XCTestCase {
         XCTAssertEqual(InvitePIN.display("482915"), "482 915")
         XCTAssertEqual(InvitePIN.display("48"), "48")
     }
+
+    // MARK: Night calibration (numbers from Tools/NightBench on public low-light photographs)
+
+    func testSceneEVSeparatesNightFromDay() throws {
+        // f/1.78, 1/30 s, ISO 1600: a lit street at night.
+        let night = try XCTUnwrap(SceneIntelligence.sceneEV100(iso: 1600, shutterSeconds: 1.0 / 30, aperture: 1.78))
+        XCTAssertEqual(night, 2.57, accuracy: 0.02)
+        // f/1.78, 1/2000 s, ISO 50: sun.
+        let day = try XCTUnwrap(SceneIntelligence.sceneEV100(iso: 50, shutterSeconds: 1.0 / 2000, aperture: 1.78))
+        XCTAssertGreaterThan(day, 13)
+        // Exposure compensation is taken out: the scene did not get brighter.
+        XCTAssertEqual(SceneIntelligence.sceneEV100(iso: 1600, shutterSeconds: 1.0 / 60, aperture: 1.78, bias: -1)!, night, accuracy: 0.02)
+        XCTAssertNil(SceneIntelligence.sceneEV100(iso: 0, shutterSeconds: 0.01, aperture: 1.78))
+    }
+
+    func testNightIsDetectedFromSceneLightEvenWhenThePictureIsBright() {
+        // The phone brightened a night street to a mid-grey picture: statistics alone say "general".
+        let brightened = histogram(110)
+        XCTAssertEqual(SceneIntelligence.classify(labels: [:], faceCount: 0, histogram: brightened, colorTemperature: nil, hourOfDay: 22), .general)
+        XCTAssertEqual(SceneIntelligence.classify(labels: [:], faceCount: 0, histogram: brightened, colorTemperature: nil, hourOfDay: 22, sceneEV: 2.5), .night)
+        // A dark subject in daylight is not night.
+        XCTAssertNotEqual(SceneIntelligence.classify(labels: [:], faceCount: 0, histogram: histogram(10), colorTemperature: nil, hourOfDay: 13, sceneEV: 12), .night)
+        // A lamp-lit room is an interior, not night.
+        XCTAssertEqual(SceneIntelligence.classify(labels: [:], faceCount: 0, histogram: brightened, colorTemperature: 2900, hourOfDay: 21, sceneEV: 6), .tungstenInterior)
+        // Faces still win.
+        XCTAssertEqual(SceneIntelligence.classify(labels: [:], faceCount: 1, histogram: brightened, colorTemperature: nil, hourOfDay: 22, sceneEV: 1), .portrait)
+    }
+
+    func testNightCalibrationScalesWithDarkness() {
+        let c = NightCalibration.standard
+        XCTAssertEqual(c.strength(meanLuma: 0.02), 1, accuracy: 1e-9)
+        XCTAssertEqual(c.strength(meanLuma: 0.5), 0, accuracy: 1e-9)
+        XCTAssertLessThan(c.strength(meanLuma: 0.15), 1)
+        XCTAssertGreaterThan(c.strength(meanLuma: 0.15), 0)
+        let dark = c.edits(meanLuma: 0.03)
+        XCTAssertGreaterThan(dark.shadows, 0)
+        XCTAssertLessThanOrEqual(dark.shadowDensity, 0)
+        XCTAssertEqual(c.edits(meanLuma: 0.6), EditParameters())
+        // Only night scenes are adapted.
+        XCTAssertEqual(SceneIntelligence.autoEdits(for: .street, histogram: histogram(10)), EditParameters())
+        XCTAssertNotEqual(SceneIntelligence.autoEdits(for: .night, histogram: histogram(10)), EditParameters())
+    }
+
+    func testNightAdaptationKeepsShadowsTheFilmWouldCrush() throws {
+        let film = try XCTUnwrap(ProfileLibrary.profile(id: SceneIntelligence.recommendedProfiles(for: .night)[0]))
+        let plain = LookLUT.bake(ResolvedLook(profile: film, edits: EditParameters()), source: .displayReferred, size: 33, gamut: .sRGB)
+        let adapted = LookLUT.bake(ResolvedLook(profile: film, edits: SceneIntelligence.autoEdits(for: .night, histogram: histogram(10))),
+                                   source: .displayReferred, size: 33, gamut: .sRGB)
+        let toRec2020 = RGBSpace.sRGB.matrix(to: .rec2020)
+        // Two dark greys a night photograph is made of (display-linear 0.4% and 1.5%: sRGB 13 and 32).
+        for v in [0.004, 0.015] {
+            let input = toRec2020 * Vec3(v)
+            let p = RGBSpace.rec2020.luminanceWeights.dot(plain.sample(input))
+            let a = RGBSpace.rec2020.luminanceWeights.dot(adapted.sample(input))
+            XCTAssertGreaterThan(a, p, "adaptation must lift \(v)")
+            XCTAssertGreaterThan(a, v * 0.6, "adaptation must keep \(v) out of black")
+        }
+        // Light areas are left close to the film's own rendering.
+        let mid = toRec2020 * Vec3(0.4)
+        XCTAssertEqual(RGBSpace.rec2020.luminanceWeights.dot(adapted.sample(mid)), RGBSpace.rec2020.luminanceWeights.dot(plain.sample(mid)), accuracy: 0.08)
+    }
 }
