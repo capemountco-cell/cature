@@ -37,7 +37,9 @@ targets:
     platform: iOS
     sources:
       - path: CatureApp
+      - path: Shared
     dependencies:
+      - target: SilverWidgets
       - package: CatureCore
       - package: Supabase
         product: Supabase
@@ -97,6 +99,29 @@ targets:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: -O
           SWIFT_COMPILATION_MODE: wholemodule
+
+  # Lock Screen widget and control that open the camera.
+  SilverWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SilverWidgets
+      - path: Shared
+    info:
+      path: SilverWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Silver
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CATURE_BUNDLE_ID).widgets
+        PRODUCT_NAME: SilverWidgets
+        GENERATE_INFOPLIST_FILE: "NO"
+        SKIP_INSTALL: "YES"
+        SWIFT_EMIT_LOC_STRINGS: "NO"
 
   CatureTests:
     type: bundle.unit-test

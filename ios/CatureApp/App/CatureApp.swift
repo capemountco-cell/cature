@@ -19,6 +19,7 @@ struct CatureApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.champagne)
                 .onOpenURL { model.open($0) }
+                .onReceive(NotificationCenter.default.publisher(for: .silverOpenCamera)) { _ in model.destination = nil }
         }
     }
 }

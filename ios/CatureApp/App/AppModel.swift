@@ -45,6 +45,8 @@ final class AppModel: ObservableObject {
             return
         }
         guard url.scheme?.lowercased() == InviteLink.scheme else { return }
+        // The Lock Screen widget: straight to the camera, whatever was open before.
+        if url.host?.lowercased() == "camera" { destination = nil; return }
         if let token = InviteLink.token(from: url) {
             backend.pendingJoinToken = token
             destination = .albums

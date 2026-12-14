@@ -31,11 +31,20 @@ if xcrun vtool -show-build "$BIN" | grep -qi "simulator"; then fail "Mach-O is a
 [ -f "$APP/Assets.car" ] || fail "Assets.car missing"
 if grep -aq "service_role" "$BIN"; then fail "A service-role marker was found in the binary"; fi
 
+# The Lock Screen widget and control ship as an extension inside the app.
+APPEX="$APP/PlugIns/SilverWidgets.appex"
+[ -d "$APPEX" ] || fail "SilverWidgets.appex (Lock Screen launcher) missing from PlugIns"
+[ "$(lipo -archs "$APPEX/SilverWidgets")" = "arm64" ] || fail "Lock Screen extension is not a single arm64 slice"
+APPEX_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APPEX/Info.plist")
+[ "$APPEX_ID" = "$BUNDLE_ID.widgets" ] || fail "Extension bundle id $APPEX_ID does not sit under $BUNDLE_ID"
+echo "Extension:   $APPEX_ID"
+
 rm -rf "$OUT/Payload" "$OUT/Cature.ipa"
 mkdir -p "$OUT/Payload"
 cp -R "$APP" "$OUT/Payload/Cature.app"
 # Unsigned: remove any stray signature or provisioning so Sideloadly signs from a clean bundle.
 rm -rf "$OUT/Payload/Cature.app/_CodeSignature" "$OUT/Payload/Cature.app/embedded.mobileprovision"
+rm -rf "$OUT/Payload/Cature.app/PlugIns/SilverWidgets.appex/_CodeSignature" "$OUT/Payload/Cature.app/PlugIns/SilverWidgets.appex/embedded.mobileprovision"
 (cd "$OUT" && zip -qry Cature.ipa Payload && rm -rf Payload)
 (cd "$OUT" && shasum -a 256 Cature.ipa | tee Cature.ipa.sha256)
 ls -lh "$OUT/Cature.ipa"
