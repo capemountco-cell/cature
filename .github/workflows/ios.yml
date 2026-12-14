@@ -99,7 +99,9 @@ jobs:
         id: package
         run: |
           mkdir -p build
-          Scripts/package_ipa.sh "$RUNNER_TEMP/dd-device/Build/Products/Release-iphoneos/Cature.app" "$PWD/build" "${GITHUB_SHA::7}"
+          # Pull request runs build GitHub's merge commit; name the file after the branch commit instead.
+          commit="${{ github.event.pull_request.head.sha || github.sha }}"
+          Scripts/package_ipa.sh "$RUNNER_TEMP/dd-device/Build/Products/Release-iphoneos/Cature.app" "$PWD/build" "${commit::7}"
           name=$(cat build/ipa-name.txt)
           echo "name=$name" >> "$GITHUB_OUTPUT"
           {
