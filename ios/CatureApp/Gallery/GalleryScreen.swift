@@ -1,0 +1,395 @@
+import SwiftUI
+import SwiftData
+import PhotosUI
+import UniformTypeIdentifiers
+import CatureCore
+
+private enum GalleryFilter: Hashable {
+    case all, favourites, raw
+    case roll(UUID)
+}
+
+/// Wrapper so a selection of photographs can drive `.sheet(item:)`.
+struct PhotoSelection: Identifiable {
+    let id = UUID()
+    let photos: [PhotoRecord]
+}
+
+/// The library: developed photographs, newest first.
+struct GalleryScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var darkroom: Darkroom
+    @EnvironmentObject private var camera: CameraModel
+    @Query(sort: \PhotoRecord.capturedAt, order: .reverse) private var photos: [PhotoRecord]
+    @Query(sort: \FilmRollRecord.createdAt, order: .reverse) private var rolls: [FilmRollRecord]
+
+    @State private var filter: GalleryFilter = .all
+    @State private var selecting = false
+    @State private var selection: Set<UUID> = []
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var showPhotoPicker = false
+    @State private var showFileImporter = false
+    @State private var exportSelection: PhotoSelection?
+    @State private var confirmDelete = false
+    @State private var importing = false
+    @State private var toast: String?
+    @State private var now = Date()
+
+    private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
+    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                content
+            }
+            .navigationTitle(selecting ? "\(selection.count) selected" : "Library")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Theme.background, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar { toolbarContent }
+            .navigationDestination(for: UUID.self) { id in
+                if let photo = photos.first(where: { $0.id == id }) {
+                    PhotoDetailScreen(photo: photo)
+                } else {
+                    EmptyState(systemName: "photo", title: "Photograph removed", message: "This photograph is no longer in the library.")
+                        .background(Theme.background)
+                }
+            }
+        }
+        .tint(Theme.champagne)
+        .toast($toast)
+        .onReceive(clock) { now = $0 }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickerItems, maxSelectionCount: 20,
+                      selectionBehavior: .default, matching: .images, preferredItemEncoding: .current)
+        .onChange(of: pickerItems) { _, items in
+            guard !items.isEmpty else { return }
+            importFromPicker(items)
+        }
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image, .rawImage], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): importFiles(urls)
+            case .failure(let error): toast = error.localizedDescription
+            }
+        }
+        .sheet(item: $exportSelection) { item in
+            ExportSheet(photos: item.photos)
+        }
+        .confirmationDialog(deleteTitle, isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { deleteSelected() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The originals and every edit are removed from this iPhone. This can't be undone.")
+        }
+    }
+
+    // MARK: Derived data
+
+    private var developed: [PhotoRecord] { photos.filter { $0.isDeveloped(now: now) } }
+    private var waiting: [PhotoRecord] { photos.filter { !$0.isDeveloped(now: now) } }
+
+    private var visible: [PhotoRecord] {
+        switch filter {
+        case .all: return developed
+        case .favourites: return developed.filter { $0.isFavorite }
+        case .raw: return developed.filter { $0.captureFormat.isRAW }
+        case .roll(let id): return developed.filter { $0.rollID == id }
+        }
+    }
+
+    private var rollsWithPhotos: [FilmRollRecord] {
+        let used = Set(photos.compactMap { $0.rollID })
+        return rolls.filter { used.contains($0.id) }
+    }
+
+    private var selectedPhotos: [PhotoRecord] { visible.filter { selection.contains($0.id) } }
+
+    private var deleteTitle: String {
+        selection.count == 1 ? "Delete this photograph?" : "Delete \(selection.count) photographs?"
+    }
+
+    private var waitingMessage: String {
+        let dates = waiting.compactMap { $0.developsAt }.filter { $0 > now }
+        let onRoll = waiting.filter { $0.awaitingRoll }.count
+        var parts: [String] = []
+        if let next = dates.min() {
+            let f = RelativeDateTimeFormatter()
+            f.unitsStyle = .full
+            parts.append("Next frame is ready \(f.localizedString(for: next, relativeTo: now)).")
+        }
+        if onRoll > 0 {
+            parts.append(onRoll == 1 ? "1 frame develops when its roll is finished." : "\(onRoll) frames develop when their roll is finished.")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    // MARK: Content
+
+    @ViewBuilder private var content: some View {
+        if photos.isEmpty {
+            VStack(spacing: 0) {
+                EmptyState(systemName: "photo.on.rectangle.angled", title: "No photographs yet",
+                           message: "Take a picture, or import one from your photo library or Files to develop it with Cature's film profiles.")
+                if importing { ProgressView().tint(Theme.champagne).padding(.bottom, 20) }
+                bottomBar
+            }
+        } else {
+            VStack(spacing: 0) {
+                filterBar
+                ScrollView {
+                    VStack(spacing: 2) {
+                        if !waiting.isEmpty && filter == .all { developingTile }
+                        if visible.isEmpty {
+                            Text(waiting.isEmpty || filter != .all ? "Nothing matches this filter." : "Your photographs are still developing.")
+                                .font(Theme.body(14)).foregroundStyle(Theme.secondary)
+                                .padding(.top, 60)
+                        } else {
+                            LazyVGrid(columns: columns, spacing: 8) {
+                                ForEach(visible) { photo in cell(photo) }
+                            }
+                            .padding(.horizontal, 10)
+                        }
+                    }
+                    .padding(.bottom, 20)
+                }
+                if selecting { selectionBar } else { bottomBar }
+            }
+        }
+    }
+
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Chip(title: "All", selected: filter == .all) { filter = .all }
+                Chip(title: "Favourites", selected: filter == .favourites) { filter = .favourites }
+                Chip(title: "RAW", selected: filter == .raw) { filter = .raw }
+                ForEach(rollsWithPhotos) { roll in
+                    Chip(title: roll.name, selected: filter == .roll(roll.id)) { filter = .roll(roll.id) }
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var developingTile: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "hourglass")
+                .font(.system(size: 20, weight: .light))
+                .foregroundStyle(Theme.amber)
+                .frame(width: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(waiting.count == 1 ? "1 frame developing" : "\(waiting.count) frames developing")
+                    .font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.text)
+                if !waitingMessage.isEmpty {
+                    Text(waitingMessage).font(Theme.body(13)).foregroundStyle(Theme.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.surface))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func cell(_ photo: PhotoRecord) -> some View {
+        if selecting {
+            Button {
+                Haptics.tick()
+                if selection.contains(photo.id) { selection.remove(photo.id) } else { selection.insert(photo.id) }
+            } label: {
+                cellImage(photo, selected: selection.contains(photo.id))
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selection.contains(photo.id) ? .isSelected : [])
+        } else {
+            NavigationLink(value: photo.id) {
+                cellImage(photo, selected: false)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func cellImage(_ photo: PhotoRecord, selected: Bool) -> some View {
+        PhotoThumbnail(photo: photo, aspect: 3.0 / 4.0)
+            .overlay(alignment: .topLeading) {
+                if photo.captureFormat.isRAW {
+                    Text("RAW").font(Theme.label(8, weight: .bold)).foregroundStyle(Theme.text)
+                        .padding(.horizontal, 4).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.55)))
+                        .padding(5)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if photo.isFavorite {
+                    Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Theme.amber).padding(6)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if selecting {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20))
+                        .foregroundStyle(selected ? Theme.amber : Theme.text.opacity(0.8))
+                        .padding(6)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                if selected { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.amber, lineWidth: 3) }
+            }
+    }
+
+    /// Thumb-zone actions: back to the camera, import, select.
+    private var bottomBar: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: { Label("Camera", systemImage: "camera.fill") }
+                .buttonStyle(ThumbPillButtonStyle(primary: true))
+                .accessibilityHint("Closes the library")
+            Menu {
+                Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
+                Button { showFileImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 64, height: 64)
+                    .background(Circle().fill(Theme.raised))
+            }
+            .accessibilityLabel("Import")
+            if !photos.isEmpty {
+                Button("Select") { selecting = true; selection.removeAll() }
+                    .buttonStyle(ThumbPillButtonStyle(primary: false))
+                    .frame(maxWidth: 120)
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+        .background(Theme.background)
+    }
+
+    private var selectionBar: some View {
+        HStack(spacing: 10) {
+            Button { selecting = false; selection.removeAll() } label: { Text("Done") }
+                .buttonStyle(ThumbPillButtonStyle(primary: false))
+            Button {
+                let items = selectedPhotos
+                if !items.isEmpty { exportSelection = PhotoSelection(photos: items) }
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(ThumbPillButtonStyle(primary: true))
+            .disabled(selection.isEmpty)
+            Button { confirmDelete = true } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Theme.danger)
+                    .frame(width: 64, height: 64)
+                    .background(Circle().fill(Theme.raised))
+            }
+            .disabled(selection.isEmpty)
+            .opacity(selection.isEmpty ? 0.4 : 1)
+            .accessibilityLabel("Delete selected")
+        }
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+        .background(Theme.background)
+    }
+
+    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            if importing { ProgressView().tint(Theme.champagne) }
+        }
+    }
+
+    // MARK: Actions
+
+    private func deleteSelected() {
+        let doomed = selectedPhotos
+        selection.removeAll()
+        selecting = false
+        darkroom.delete(doomed)
+    }
+
+    private func importFromPicker(_ items: [PhotosPickerItem]) {
+        pickerItems = []
+        importing = true
+        let profile = camera.profile
+        Task { @MainActor in
+            var imported = 0
+            var lastError: String?
+            for item in items {
+                let type = item.supportedContentTypes.first(where: { $0.conforms(to: .rawImage) }) ?? item.supportedContentTypes.first
+                let ext = type?.preferredFilenameExtension ?? "jpg"
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else {
+                        lastError = "A photograph couldn't be loaded from your library."
+                        continue
+                    }
+                    try darkroom.importImage(data: data, fileExtension: ImportSupport.fileExtension(for: data, suggested: ext), profile: profile)
+                    imported += 1
+                } catch {
+                    lastError = error.localizedDescription
+                }
+            }
+            finishImport(imported: imported, error: lastError)
+        }
+    }
+
+    private func importFiles(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        importing = true
+        let profile = camera.profile
+        Task { @MainActor in
+            var imported = 0
+            var lastError: String?
+            for url in urls {
+                let data: Data? = await Task.detached(priority: .userInitiated) {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    return try? Data(contentsOf: url)
+                }.value
+                guard let data else { lastError = "\(url.lastPathComponent) couldn't be read."; continue }
+                do {
+                    try darkroom.importImage(data: data, fileExtension: ImportSupport.fileExtension(for: data, suggested: url.pathExtension), profile: profile)
+                    imported += 1
+                } catch {
+                    lastError = error.localizedDescription
+                }
+            }
+            finishImport(imported: imported, error: lastError)
+        }
+    }
+
+    private func finishImport(imported: Int, error: String?) {
+        importing = false
+        if let error {
+            Haptics.warning()
+            toast = imported > 0 ? "Imported \(imported). \(error)" : error
+        } else if imported > 0 {
+            Haptics.success()
+            toast = imported == 1 ? "Imported 1 photograph." : "Imported \(imported) photographs."
+        }
+    }
+}
+
+/// Works out the right file extension for imported data, so RAW files are developed as RAW.
+enum ImportSupport {
+    static func fileExtension(for data: Data, suggested: String) -> String {
+        let s = suggested.lowercased()
+        let known = ["dng", "jpg", "jpeg", "heic", "heif", "png", "tif", "tiff", "arw", "cr2", "cr3", "nef", "raf", "orf", "rw2", "raw"]
+        let b = [UInt8](data.prefix(12))
+        if b.count >= 12 {
+            if b[0] == 0xFF, b[1] == 0xD8 { return "jpg" }
+            if b[0] == 0x89, b[1] == 0x50, b[2] == 0x4E, b[3] == 0x47 { return "png" }
+            if b[4] == 0x66, b[5] == 0x74, b[6] == 0x79, b[7] == 0x70 {
+                // ISO base media ("ftyp"): HEIC/HEIF, or Canon CR3.
+                if b[8] == 0x63, b[9] == 0x72, b[10] == 0x78 { return "cr3" }
+                return s == "heif" ? "heif" : "heic"
+            }
+        }
+        if known.contains(s) { return s }
+        return "jpg"
+    }
+}

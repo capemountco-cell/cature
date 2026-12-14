@@ -1,0 +1,120 @@
+import XCTest
+import SwiftData
+import UIKit
+import CatureCore
+@testable import Cature
+
+/// Library behaviour: originals are kept, film rolls hide and reveal frames, recipes round-trip.
+@MainActor
+final class LibraryTests: XCTestCase {
+    private var root: URL!
+    private var darkroom: Darkroom!
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("cature-tests-\(UUID().uuidString)")
+        darkroom = Darkroom(container: CatureSchema.makeContainer(inMemory: true), store: PhotoStore(root: root))
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func jpeg() throws -> Data {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 48))
+        let image = renderer.image { ctx in
+            UIColor.orange.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+            UIColor.blue.setFill(); ctx.fill(CGRect(x: 10, y: 10, width: 20, height: 20))
+        }
+        return try XCTUnwrap(image.jpegData(compressionQuality: 0.9))
+    }
+
+    private func capture() throws -> CaptureResult {
+        CaptureResult(frames: [CapturedFrame(data: try jpeg(), isRAW: false, bias: 0)], format: .processedHEIC, mode: .standard)
+    }
+
+    func testIngestKeepsTheOriginalByteForByte() throws {
+        let c = try capture()
+        let photo = try darkroom.ingest(c, profile: ProfileLibrary.defaultProfile, edits: EditParameters(), roll: nil)
+        let stored = try Data(contentsOf: darkroom.store.originalURL(photo.originals[0]))
+        XCTAssertEqual(stored, c.frames[0].data)
+        XCTAssertTrue(photo.isDeveloped())
+        XCTAssertEqual(photo.captureFormat, .processedHEIC)
+    }
+
+    func testEditingNeverTouchesTheOriginalAndBumpsTheRenderVersion() throws {
+        let photo = try darkroom.ingest(try capture(), profile: ProfileLibrary.defaultProfile, edits: EditParameters(), roll: nil)
+        let url = darkroom.store.originalURL(photo.originals[0])
+        let before = try Data(contentsOf: url)
+        var edits = EditParameters(); edits.exposure = 1
+        let other = try XCTUnwrap(ProfileLibrary.profile(id: "bw.press400"))
+        darkroom.apply(edits: edits, profile: other, to: photo)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        XCTAssertEqual(photo.renderVersion, 2)
+        XCTAssertEqual(photo.profile.id, "bw.press400")
+        XCTAssertEqual(photo.edits.exposure, 1)
+        darkroom.revertToOriginal(photo)
+        XCTAssertEqual(photo.profile.id, ProfileLibrary.defaultProfileID)
+        XCTAssertEqual(photo.edits.exposure, 0)
+    }
+
+    func testRenderFilesWritesPreviewAndThumbnail() throws {
+        let photo = try darkroom.ingest(try capture(), profile: ProfileLibrary.defaultProfile, edits: EditParameters(), roll: nil)
+        let outcome = Darkroom.renderFiles(darkroom.snapshot(photo), store: darkroom.store)
+        XCTAssertNotNil(outcome)
+        XCTAssertEqual(outcome?.fullSize.0, 64); XCTAssertEqual(outcome?.fullSize.1, 48)
+        XCTAssertTrue(darkroom.store.exists(darkroom.previewURL(photo)))
+        XCTAssertTrue(darkroom.store.exists(darkroom.thumbURL(photo)))
+    }
+
+    func testRollHidesFramesUntilItIsFinished() throws {
+        let roll = FilmRollRecord(name: "Test", profileID: "neg.portrait400", length: .twelve, policy: .whenRollCompletes)
+        darkroom.context.insert(roll)
+        darkroom.load(roll)
+        XCTAssertEqual(darkroom.activeRoll?.id, roll.id)
+        let photo = try darkroom.ingest(try capture(), profile: roll.profile, edits: roll.edits, roll: roll)
+        XCTAssertEqual(roll.exposuresTaken, 1)
+        XCTAssertFalse(photo.isDeveloped())
+        darkroom.finish(roll)
+        XCTAssertTrue(photo.isDeveloped())
+        XCTAssertNil(darkroom.activeRoll)
+    }
+
+    func testRollFinishesItselfOnTheLastFrameAndDelayedDevelopment() throws {
+        let roll = FilmRollRecord(name: "Delay", profileID: "neg.portrait400", length: .twelve, policy: .afterDelay(seconds: 3600))
+        darkroom.context.insert(roll)
+        darkroom.load(roll)
+        var last: PhotoRecord?
+        for _ in 0..<12 { last = try darkroom.ingest(try capture(), profile: roll.profile, edits: roll.edits, roll: roll) }
+        XCTAssertNotNil(roll.finishedAt)
+        XCTAssertFalse(roll.state.canExpose)
+        let photo = try XCTUnwrap(last)
+        XCTAssertFalse(photo.isDeveloped())
+        XCTAssertTrue(photo.isDeveloped(now: Date().addingTimeInterval(3601)))
+    }
+
+    func testDeleteRemovesOriginalsFromDisk() throws {
+        let photo = try darkroom.ingest(try capture(), profile: ProfileLibrary.defaultProfile, edits: EditParameters(), roll: nil)
+        let url = darkroom.store.originalURL(photo.originals[0])
+        darkroom.delete([photo])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testRecipeSaveIsIdempotentPerIdentifier() throws {
+        var recipe = RecipeLibrary.bundled[0]
+        darkroom.save(recipe: recipe)
+        recipe.name = "Renamed"
+        let record = darkroom.save(recipe: recipe)
+        XCTAssertEqual(record.recipe?.name, "Renamed")
+        XCTAssertEqual(try darkroom.context.fetch(FetchDescriptor<RecipeRecord>()).count, 1)
+    }
+
+    func testImportRejectsFilesThatAreNotImages() {
+        XCTAssertThrowsError(try darkroom.importImage(data: Data("not an image".utf8), fileExtension: "jpg", profile: ProfileLibrary.defaultProfile))
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: darkroom.store.originals.path))?.count, 0)
+    }
+
+    func testCameraRollIsOptIn() {
+        let defaults = UserDefaults(suiteName: "cature.tests.\(UUID().uuidString)")!
+        XCTAssertFalse(AppSettings(defaults: defaults).saveToPhotosAutomatically, "Photographs must stay inside Cature unless the user opts in")
+    }
+}

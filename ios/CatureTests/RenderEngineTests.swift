@@ -1,5 +1,6 @@
 import XCTest
 import CoreImage
+import Metal
 import CatureCore
 @testable import Cature
 
@@ -141,5 +142,25 @@ final class RenderEngineTests: XCTestCase {
             XCTAssertNotNil(CIImage(data: data), "\(format) output could not be decoded")
         }
         XCTAssertNotNil(DevelopEngine.shared.thumbnailData(cg, longEdge: 24))
+    }
+
+    func testViewfinderDestinationIsUpright() throws {
+        let device = try XCTUnwrap(RenderContext.shared.device)
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 8, height: 8, mipmapped: false)
+        desc.usage = [.renderTarget, .shaderRead, .shaderWrite]
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+        // Core Image's y axis points up: red occupies the TOP half of the picture.
+        let red = CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 4, width: 8, height: 4))
+        let blue = CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(x: 0, y: 0, width: 8, height: 4))
+        ViewfinderRenderer.render(red.composited(over: blue), to: texture, commandBuffer: buffer)
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        var row = [UInt8](repeating: 0, count: 8 * 4)
+        texture.getBytes(&row, bytesPerRow: 32, from: MTLRegionMake2D(0, 0, 8, 1), mipmapLevel: 0)
+        // Row 0 of a Metal texture is the top of the screen; BGRA order.
+        XCTAssertGreaterThan(row[2], 200, "Top row should be red: the viewfinder would be upside down")
+        XCTAssertLessThan(row[0], 60)
     }
 }
