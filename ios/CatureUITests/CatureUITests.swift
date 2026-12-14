@@ -29,7 +29,10 @@ final class CatureUITests: XCTestCase {
     private func openOptions(_ app: XCUIApplication) {
         let capture = app.buttons["shutterButton"]
         XCTAssertTrue(capture.waitForExistence(timeout: 30))
-        capture.swipeUp()
+        // A deliberate upward drag from the middle of the band (the corner opens the dial instead).
+        let start = capture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        let end = capture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.4))
+        start.press(forDuration: 0.05, thenDragTo: end)
     }
 
     func testLibraryOpensAndCloses() {

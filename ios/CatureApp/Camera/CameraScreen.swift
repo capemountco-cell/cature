@@ -130,6 +130,7 @@ struct CameraScreen: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.18)))
         .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("optionsPanel")
     }
 
