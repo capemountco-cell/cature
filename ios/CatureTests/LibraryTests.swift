@@ -120,4 +120,12 @@ final class LibraryTests: XCTestCase {
         let defaults = UserDefaults(suiteName: "cature.tests.\(UUID().uuidString)")!
         XCTAssertFalse(AppSettings(defaults: defaults).saveToPhotosAutomatically, "Photographs must stay inside Cature unless the user opts in")
     }
+
+    func testVolumeButtonShutterSettingPersists() {
+        let defaults = UserDefaults(suiteName: "cature.tests.\(UUID().uuidString)")!
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertTrue(settings.volumeButtonsCapture)
+        settings.volumeButtonsCapture = false
+        XCTAssertFalse(AppSettings(defaults: defaults).volumeButtonsCapture)
+    }
 }

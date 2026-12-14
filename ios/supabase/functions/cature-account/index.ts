@@ -1,8 +1,11 @@
 // cature-account: account deletion.
 //
 // Removes every file and row Cature holds for the caller and signs them out everywhere.
-// This Supabase project's auth users can be shared with other apps, so the auth identity itself is
-// only deleted when the CATURE_DELETE_AUTH_USER secret is set to "true" (dedicated-project deployments).
+// This Supabase project's auth users can be shared with other apps, so the sign-in identity itself is
+// deleted only when it belongs to Cature alone: either the account was created by signing up in Cature
+// (the app stamps `created_in: "cature"` into the user's metadata at sign-up), or the deployment is a
+// dedicated project and sets the CATURE_DELETE_AUTH_USER secret to "true". An identity that existed
+// before Cature (another app's account) is kept, signed out everywhere, and the caller is told.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -66,7 +69,8 @@ Deno.serve(async (req: Request) => {
   if (dataError) return json(500, { error: "could_not_delete_data" });
 
   let authUserDeleted = false;
-  if (Deno.env.get("CATURE_DELETE_AUTH_USER") === "true") {
+  const createdInCature = (user.user_metadata as Record<string, unknown> | undefined)?.created_in === "cature";
+  if (createdInCature || Deno.env.get("CATURE_DELETE_AUTH_USER") === "true") {
     const { error } = await admin.auth.admin.deleteUser(user.id);
     authUserDeleted = !error;
   }

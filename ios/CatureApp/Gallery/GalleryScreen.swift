@@ -51,7 +51,7 @@ struct GalleryScreen: View {
             .toolbar { toolbarContent }
             .navigationDestination(for: UUID.self) { id in
                 if let photo = photos.first(where: { $0.id == id }) {
-                    PhotoDetailScreen(photo: photo)
+                    PhotoDetailScreen(photo: photo, among: visible)
                 } else {
                     EmptyState(systemName: "photo", title: "Photograph removed", message: "This photograph is no longer in the library.")
                         .background(Theme.background)

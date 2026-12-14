@@ -137,7 +137,7 @@ struct FilmRollDetailView: View {
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
                         ForEach(developed) { photo in
-                            NavigationLink { PhotoDetailScreen(photo: photo) } label: {
+                            NavigationLink { PhotoDetailScreen(photo: photo, among: developed) } label: {
                                 PhotoThumbnail(photo: photo).aspectRatio(1, contentMode: .fit)
                             }
                             .buttonStyle(.plain)

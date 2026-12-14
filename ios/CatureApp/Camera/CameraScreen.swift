@@ -156,7 +156,8 @@ struct CameraScreen: View {
                 Color.black
                 switch engine.status {
                 case .running, .idle, .interrupted:
-                    ViewfinderView(renderer: camera.renderer)
+                    ViewfinderView(renderer: camera.renderer, hardwareShutterEnabled: settings.volumeButtonsCapture,
+                                   onHardwareShutter: { camera.shutterPressed() })
                         .contentShape(Rectangle())
                         .gesture(SpatialTapGesture().onEnded { tap in focus(at: tap.location, in: geo.size) })
                         .gesture(MagnificationGesture()

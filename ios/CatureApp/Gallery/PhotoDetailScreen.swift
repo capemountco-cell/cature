@@ -3,8 +3,12 @@ import UIKit
 import CatureCore
 
 /// One photograph, full screen: zoom, favourite, edit, export, details.
+/// Swipe left or right (or use the VoiceOver actions) to move through `siblings`.
 struct PhotoDetailScreen: View {
-    let photo: PhotoRecord
+    private let siblings: [PhotoRecord]
+    @State private var current: PhotoRecord
+    @State private var slideEdge: Edge = .trailing
+    private var photo: PhotoRecord { current }
     @EnvironmentObject private var darkroom: Darkroom
     @Environment(\.dismiss) private var dismiss
 
@@ -18,7 +22,28 @@ struct PhotoDetailScreen: View {
     @State private var confirmRevert = false
     @State private var removed = false
 
-    init(photo: PhotoRecord) { self.photo = photo }
+    /// `siblings` is the ordered list the photograph was opened from; leave it empty for a single photograph.
+    init(photo: PhotoRecord, among siblings: [PhotoRecord] = []) {
+        self.siblings = siblings
+        _current = State(initialValue: photo)
+    }
+
+    private var position: Int? { siblings.firstIndex { $0.id == current.id } }
+
+    /// Moves to the neighbouring photograph. `step` is +1 for the next one, -1 for the previous.
+    private func move(_ step: Int) {
+        guard let index = position else { return }
+        let target = index + step
+        guard siblings.indices.contains(target) else { Haptics.warning(); return }
+        slideEdge = step > 0 ? .trailing : .leading
+        Haptics.tick()
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            image = nil
+            loadedPath = nil
+            requestedRender = false
+            current = siblings[target]
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -33,7 +58,11 @@ struct PhotoDetailScreen: View {
     private var live: some View {
         let url = darkroom.previewURL(photo)
         return VStack(spacing: 0) {
-            ZoomableImage(image: image)
+            ZoomableImage(image: image, onSwipe: siblings.count > 1 ? { move($0) } : nil)
+                .id(photo.id)
+                .transition(.asymmetric(insertion: .move(edge: slideEdge).combined(with: .opacity), removal: .opacity))
+                .accessibilityAction(named: "Next photograph") { move(1) }
+                .accessibilityAction(named: "Previous photograph") { move(-1) }
                 .overlay {
                     if image == nil || darkroom.developing.contains(photo.id) {
                         ProgressView().tint(Theme.champagne)
@@ -73,6 +102,11 @@ struct PhotoDetailScreen: View {
             Text(photo.profileName).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.text)
             Badge(text: photo.captureFormat.badge)
             Spacer()
+            if let position, siblings.count > 1 {
+                Text("\(position + 1) of \(siblings.count)")
+                    .font(Theme.mono(11)).foregroundStyle(Theme.secondary)
+                    .accessibilityLabel("Photograph \(position + 1) of \(siblings.count)")
+            }
             Text(photo.capturedAt.formatted(date: .abbreviated, time: .shortened))
                 .font(Theme.mono(11)).foregroundStyle(Theme.secondary)
         }
@@ -142,8 +176,10 @@ struct PhotoDetailScreen: View {
 }
 
 /// Pinch to zoom, drag to pan, double-tap to toggle 1x / 2.5x.
+/// When the picture is not zoomed, a horizontal swipe reports +1 (next) or -1 (previous) to `onSwipe`.
 struct ZoomableImage: View {
     let image: UIImage?
+    var onSwipe: ((Int) -> Void)? = nil
     @State private var scale: CGFloat = 1
     @State private var baseScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -196,7 +232,12 @@ struct ZoomableImage: View {
                 let next = CGSize(width: baseOffset.width + value.translation.width, height: baseOffset.height + value.translation.height)
                 offset = clamped(next, in: size)
             }
-            .onEnded { _ in baseOffset = offset }
+            .onEnded { value in
+                baseOffset = offset
+                guard scale <= 1.01, let onSwipe else { return }
+                let dx = value.translation.width, dy = value.translation.height
+                if abs(dx) > 60, abs(dx) > abs(dy) * 1.5 { onSwipe(dx < 0 ? 1 : -1) }
+            }
     }
 
     private func clamped(_ o: CGSize, in size: CGSize) -> CGSize {

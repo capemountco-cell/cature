@@ -26,6 +26,8 @@ struct SettingsScreen: View {
                     Card(padding: 6) {
                         VStack(spacing: 0) {
                             toggle("Left-handed layout", $settings.leftHanded, note: "Mirrors the camera's small controls toward your left thumb.")
+                            toggle("Volume buttons take the photograph", $settings.volumeButtonsCapture,
+                                   note: "Press either volume button while the camera is open. Needs iOS 17.2 or later.")
                             toggle("Haptics", $settings.hapticsEnabled)
                         }
                     }

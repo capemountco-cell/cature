@@ -1,5 +1,6 @@
 import SwiftUI
 import MetalKit
+import AVKit
 import CoreImage
 import CatureCore
 
@@ -118,6 +119,16 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
 
 struct ViewfinderView: UIViewRepresentable {
     let renderer: ViewfinderRenderer
+    /// Whether the hardware volume buttons act as a shutter.
+    var hardwareShutterEnabled = false
+    var onHardwareShutter: () -> Void = {}
+
+    final class Coordinator {
+        var onHardwareShutter: () -> Void = {}
+        var interaction: UIInteraction?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: RenderContext.shared.device)
@@ -133,8 +144,25 @@ struct ViewfinderView: UIViewRepresentable {
         view.delegate = renderer
         view.isAccessibilityElement = true
         view.accessibilityLabel = "Viewfinder"
+        context.coordinator.onHardwareShutter = onHardwareShutter
+        if #available(iOS 17.2, *) {
+            // The system routes volume-button presses here only while this view is visible
+            // and a capture session is running, so the buttons keep their normal job elsewhere.
+            let coordinator = context.coordinator
+            let interaction = AVCaptureEventInteraction { [weak coordinator] event in
+                if event.phase == .ended { coordinator?.onHardwareShutter() }
+            }
+            interaction.isEnabled = hardwareShutterEnabled
+            view.addInteraction(interaction)
+            coordinator.interaction = interaction
+        }
         return view
     }
 
-    func updateUIView(_ uiView: MTKView, context: Context) {}
+    func updateUIView(_ uiView: MTKView, context: Context) {
+        context.coordinator.onHardwareShutter = onHardwareShutter
+        if #available(iOS 17.2, *), let interaction = context.coordinator.interaction as? AVCaptureEventInteraction {
+            interaction.isEnabled = hardwareShutterEnabled
+        }
+    }
 }

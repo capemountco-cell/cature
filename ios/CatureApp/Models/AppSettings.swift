@@ -21,6 +21,8 @@ final class AppSettings: ObservableObject {
     @Published var tagLocation: Bool { didSet { d.set(tagLocation, forKey: "tagLocation") } }
     @Published var saveToPhotosAutomatically: Bool { didSet { d.set(saveToPhotosAutomatically, forKey: "saveToPhotosAutomatically") } }
     @Published var leftHanded: Bool { didSet { d.set(leftHanded, forKey: "leftHanded") } }
+    /// Either volume button takes the photograph while the camera is on screen.
+    @Published var volumeButtonsCapture: Bool { didSet { d.set(volumeButtonsCapture, forKey: "volumeButtonsCapture") } }
     @Published var sceneSuggestions: Bool { didSet { d.set(sceneSuggestions, forKey: "sceneSuggestions") } }
     @Published var dateStamp: DateStampStyle { didSet { d.set(dateStamp.rawValue, forKey: "dateStamp") } }
     @Published var hasOnboarded: Bool { didSet { d.set(hasOnboarded, forKey: "hasOnboarded") } }
@@ -44,6 +46,7 @@ final class AppSettings: ObservableObject {
         tagLocation = d.object(forKey: "tagLocation") as? Bool ?? false
         saveToPhotosAutomatically = d.object(forKey: "saveToPhotosAutomatically") as? Bool ?? false
         leftHanded = d.bool(forKey: "leftHanded")
+        volumeButtonsCapture = d.object(forKey: "volumeButtonsCapture") as? Bool ?? true
         sceneSuggestions = d.object(forKey: "sceneSuggestions") as? Bool ?? true
         dateStamp = DateStampStyle(rawValue: d.string(forKey: "dateStamp") ?? "") ?? .off
         hasOnboarded = d.bool(forKey: "hasOnboarded")
