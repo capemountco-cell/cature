@@ -25,7 +25,7 @@ struct SettingsScreen: View {
                     SectionHeader(title: "One-handed use").padding(.top, 6)
                     Card(padding: 6) {
                         VStack(spacing: 0) {
-                            toggle("Left-handed layout", $settings.leftHanded, note: "Mirrors the camera's small controls toward your left thumb.")
+                            handPicker
                             toggle("Volume buttons take the photograph", $settings.volumeButtonsCapture,
                                    note: "Press either volume button while the camera is open. Needs iOS 17.2 or later.")
                             toggle("Haptics", $settings.hapticsEnabled)
@@ -104,6 +104,39 @@ struct SettingsScreen: View {
         case .denied, .restricted: return "Location access is off for Silver in iOS Settings, so nothing is recorded."
         default: return "Stored only in your library. Removed from exports and shares unless you choose otherwise."
         }
+    }
+
+    /// Which thumb the camera is laid out for. Left puts the dial on the left and the library on the right.
+    private var handPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Hand").font(Theme.body(15)).foregroundStyle(Theme.text)
+            HStack(spacing: 8) {
+                handButton("Left hand", left: true)
+                handButton("Right hand", left: false)
+            }
+            Text(settings.leftHanded
+                 ? "The dial opens from the bottom left. The library is on the right."
+                 : "The dial opens from the bottom right. The library is on the left.")
+                .font(Theme.body(12)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+    }
+
+    private func handButton(_ title: String, left: Bool) -> some View {
+        let selected = settings.leftHanded == left
+        return Button {
+            Haptics.tap()
+            settings.leftHanded = left
+        } label: {
+            Text(title).font(Theme.body(15, weight: .semibold))
+                .foregroundStyle(selected ? Color.black : Theme.text)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Capsule().fill(selected ? Color.white : Theme.frost))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(left ? "handLeft" : "handRight")
     }
 
     private func toggle(_ title: String, _ binding: Binding<Bool>, note: String? = nil) -> some View {
