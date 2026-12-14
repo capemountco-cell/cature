@@ -111,11 +111,16 @@ struct StandardDial: View {
         }
     }
 
-    /// Grey at rest. Amber when Silver decides, white when switched on.
+    /// Each button has a colour of its own, shown only while it is switched on or pressed.
+    private static let flashColor = Color(hex: 0xFFD60A)   // yellow
+    private static let cameraColor = Color(hex: 0x2DD4BF)  // teal
+    private static let lookColor = Color(hex: 0xB197FC)    // purple
+    private static let moreColor = Color(hex: 0x4ADE80)    // green
+
+    /// Grey when off; yellow on automatic or on (the icon says which).
     private var flashFill: Color? {
         switch engine.flashMode {
-        case .on: return Color.white
-        case .auto: return Theme.amber
+        case .on, .auto: return StandardDial.flashColor
         default: return nil
         }
     }
@@ -302,9 +307,9 @@ struct StandardDial: View {
     private func activeFill(for target: StandardDialTarget) -> Color? {
         switch target {
         case .flash: return flashFill
-        case .camera: return isFront ? Color.white : nil
-        // Automatic look is a switched-on state: amber, like flash on auto, means Silver decides.
-        case .look: return camera.isAutoLookActive ? Theme.amber : nil
+        case .camera: return isFront ? StandardDial.cameraColor : nil
+        // Automatic look is a switched-on state: Silver is choosing the film.
+        case .look: return camera.isAutoLookActive ? StandardDial.lookColor : nil
         default: return nil
         }
     }
@@ -327,6 +332,12 @@ struct StandardDial: View {
         let ground: Color = active ?? (isPressed ? Color.white.opacity(0.34) : Theme.frost)
         let ink: Color = (active != nil) ? Color.black : Color.white
         let dimmed: Bool = target == .flash && !caps.hasFlash
+        // The icon sits at the middle of the slice along its curve, not the middle of its box.
+        let middle: Double = (from + to) / 2 * .pi / 180
+        let reach: CGFloat = (shape.inner + shape.outer) / 2
+        let centreX: CGFloat = reach * CGFloat(cos(middle))
+        let centreY: CGFloat = reach * CGFloat(sin(middle))
+        let nudge = CGSize(width: side * (centreX - box.midX), height: -(centreY - box.midY))
         return ZStack {
             shape.fill(ground)
             if film {
@@ -339,6 +350,7 @@ struct StandardDial: View {
                 .font(.system(size: 26, weight: .medium))
                 .foregroundStyle(ink)
                 .opacity(dimmed ? 0.4 : 1)
+                .offset(nudge)
         }
         .frame(width: box.width, height: box.height)
         .offset(x: side * box.midX, y: -box.midY)
@@ -349,12 +361,12 @@ struct StandardDial: View {
         .accessibilityIdentifier("dial." + target.rawValue)
     }
 
-    /// The corner itself: the easiest place on the screen to hit. Plain at rest, white while pressed.
+    /// The corner itself: the easiest place on the screen to hit. Plain at rest, green while pressed.
     private var moreCorner: some View {
         let isPressed: Bool = pressed == .more
         let shape = DialSlice(from: 0, to: 90, inner: 0, outer: cornerRadius, leading: leading)
         return shape
-            .fill(isPressed ? Color.white : Theme.frost)
+            .fill(isPressed ? StandardDial.moreColor : Theme.frost)
             .frame(width: cornerRadius, height: cornerRadius)
             .offset(x: side * cornerRadius / 2, y: -cornerRadius / 2)
             .accessibilityElement(children: .ignore)
