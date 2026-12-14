@@ -9,6 +9,12 @@ final class MasonryTests: XCTestCase {
         for c in cols { XCTAssertEqual(c, c.sorted()) }
     }
 
+    func testThreePhotographsSitSideBySideInOneRow() {
+        // The library's layout: three columns, so the first three portraits fill one row.
+        XCTAssertEqual(Masonry.columns(aspects: [0.75, 0.75, 0.75], count: 3, gap: 0.02), [[0], [1], [2]])
+        XCTAssertEqual(Masonry.columns(aspects: [0.75, 0.75, 0.75, 0.75], count: 3), [[0, 3], [1], [2]])
+    }
+
     func testShortestColumnTakesTheNextPhotograph() {
         // A tall portrait on the left leaves the right shorter, so the next two go right.
         let cols = Masonry.columns(aspects: [0.5, 2, 2], count: 2)
