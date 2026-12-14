@@ -41,7 +41,9 @@ struct SettingsScreen: View {
                             toggle("Level", $settings.showLevel)
                             toggle("Highlight zebras", $settings.showZebras, note: "Stripes over areas about to clip.")
                             toggle("Focus peaking", $settings.showFocusPeaking)
-                            toggle("Scene suggestions", $settings.sceneSuggestions, note: "Analysed on this device. Cature never changes your film by itself.")
+                            toggle("Choose the look for me", $settings.autoLook,
+                                   note: "Cature reads the scene on this iPhone and picks the film. Nothing is uploaded. Choosing a film yourself turns this off.")
+                            toggle("Scene suggestions", $settings.sceneSuggestions, note: "When you choose films yourself, Cature offers a suggestion you can tap. Analysed on this device.")
                         }
                     }
 

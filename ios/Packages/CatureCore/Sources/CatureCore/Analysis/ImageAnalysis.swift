@@ -93,6 +93,30 @@ public struct ExposureAdvice: Equatable, Sendable {
     }
 }
 
+/// Decides when the automatic look may change. A new scene has to be seen on
+/// `confirmations` consecutive readings before it replaces the current one, so the
+/// viewfinder does not flicker between films as the camera pans.
+public struct AutoLookSelector: Equatable, Sendable {
+    public private(set) var stable: SceneKind?
+    private var candidate: SceneKind?
+    private var streak = 0
+    public let confirmations: Int
+
+    public init(confirmations: Int = 2) { self.confirmations = max(1, confirmations) }
+
+    /// Feeds one scene reading. Returns the scene to act on when it has just become stable, otherwise nil.
+    public mutating func update(_ scene: SceneKind) -> SceneKind? {
+        if scene == stable { candidate = nil; streak = 0; return nil }
+        if scene == candidate { streak += 1 } else { candidate = scene; streak = 1 }
+        // The very first reading is accepted at once so the camera opens with a fitting look.
+        guard stable == nil || streak >= confirmations else { return nil }
+        stable = scene; candidate = nil; streak = 0
+        return scene
+    }
+
+    public mutating func reset() { stable = nil; candidate = nil; streak = 0 }
+}
+
 public enum SceneIntelligence {
     /// Suggests exposure compensation from the live histogram. Deliberately conservative:
     /// it protects highlights first (they cannot be recovered) and never chases a "bright" average.

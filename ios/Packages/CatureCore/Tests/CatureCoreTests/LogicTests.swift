@@ -354,6 +354,30 @@ final class RulesTests: XCTestCase {
 }
 
 final class AnalysisTests: XCTestCase {
+    func testAutoLookAcceptsTheFirstSceneAtOnce() {
+        var selector = AutoLookSelector()
+        XCTAssertEqual(selector.update(.portrait), .portrait)
+        XCTAssertNil(selector.update(.portrait))
+    }
+
+    func testAutoLookNeedsARepeatedReadingBeforeSwitching() {
+        var selector = AutoLookSelector(confirmations: 2)
+        _ = selector.update(.portrait)
+        XCTAssertNil(selector.update(.night), "One stray reading must not change the film")
+        XCTAssertNil(selector.update(.portrait))
+        XCTAssertNil(selector.update(.night))
+        XCTAssertEqual(selector.update(.night), .night)
+        XCTAssertEqual(selector.stable, .night)
+    }
+
+    func testAutoLookAlwaysHasAProfileForEveryScene() {
+        for scene in SceneKind.allCases {
+            let picks = SceneIntelligence.recommendedProfiles(for: scene)
+            XCTAssertFalse(picks.isEmpty)
+            XCTAssertNotNil(ProfileLibrary.profile(id: picks[0]), "\(scene) recommends a film that does not exist")
+        }
+    }
+
     func histogram(_ value: UInt8, clippedFraction: Double = 0, darkFraction: Double = 0) -> Histogram {
         let w = 100, h = 100
         var bytes = [UInt8](repeating: value, count: w * h * 4)

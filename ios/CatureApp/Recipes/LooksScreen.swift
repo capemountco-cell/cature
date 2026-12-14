@@ -90,6 +90,7 @@ struct LooksScreen: View {
             }
             ScrollView {
                 LazyVStack(spacing: 10) {
+                    autoCard
                     ForEach(ProfileLibrary.profiles(in: family)) { profile in
                         FilmRow(profile: profile,
                                 selected: camera.recipeName == nil && camera.profile.id == profile.id,
@@ -101,6 +102,30 @@ struct LooksScreen: View {
                 .padding(16)
             }
         }
+    }
+
+    /// Lets Cature choose the film. Picking any film below turns it off again.
+    private var autoCard: some View {
+        Card {
+            Toggle(isOn: Binding(get: { camera.isAutoLookActive },
+                                 set: { on in if on { camera.enableAutoLook() } else { settings.autoLook = false } })) {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.amber)
+                        .frame(width: 32)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Choose the look for me").font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.text)
+                        Text(camera.isAutoLookActive
+                             ? "\(camera.scene.title) scene: using \(camera.profile.name)."
+                             : "Cature reads the scene on this iPhone and picks the film. Nothing is uploaded.")
+                            .font(Theme.body(13)).foregroundStyle(Theme.secondary)
+                    }
+                }
+            }
+            .tint(Theme.amber)
+            .disabled(camera.isLookLocked)
+            .frame(minHeight: Theme.minTouch)
+        }
+        .accessibilityIdentifier("autoLookToggle")
     }
 
     private func use(_ profile: FilmProfile) {

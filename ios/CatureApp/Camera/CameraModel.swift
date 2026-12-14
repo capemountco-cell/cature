@@ -63,15 +63,40 @@ final class CameraModel: ObservableObject {
     var isLookLocked: Bool { roll != nil }
     var lookTitle: String { recipeName ?? profile.name }
 
+    /// True while Cature is choosing the film itself (not during a loaded roll, which locks the look).
+    var isAutoLookActive: Bool { settings.autoLook && !isLookLocked }
+    private var autoSelector = AutoLookSelector()
+
+    /// A film chosen by hand. This is the user's decision, so it switches automatic selection off.
     func select(profile p: FilmProfile) {
         guard !isLookLocked else { toast = "This roll is loaded with \(profile.name). Rewind it to change film."; return }
+        if settings.autoLook { settings.autoLook = false; toast = "Auto look is off. You're choosing the film." }
         profile = p; edits = EditParameters(); recipeName = nil
         settings.selectedProfileID = p.id
         pushLook()
     }
 
+    /// Hands the choice of film back to Cature.
+    func enableAutoLook() {
+        guard !isLookLocked else { toast = "This roll's look is locked until you rewind it."; return }
+        autoSelector.reset()
+        edits = EditParameters(); recipeName = nil
+        settings.autoLook = true
+        toast = "Auto look is on. Cature picks the film for each scene."
+    }
+
+    /// Applies the film Cature picked for `kind`. Does not touch the user's own last choice.
+    private func applyAutoLook(for kind: SceneKind) {
+        let picks = SceneIntelligence.recommendedProfiles(for: kind, favorites: settings.favoriteProfileIDs, usage: settings.profileUsage)
+        guard let id = picks.first, let p = ProfileLibrary.profile(id: id), p.id != profile.id || recipeName != nil else { return }
+        profile = p; edits = EditParameters(); recipeName = nil
+        pushLook()
+        Haptics.tick()
+    }
+
     func select(recipe r: Recipe) {
         guard !isLookLocked else { toast = "This roll's look is locked until you rewind it."; return }
+        if settings.autoLook { settings.autoLook = false }
         profile = r.embeddedProfile ?? ProfileLibrary.profile(id: r.baseProfileID) ?? ProfileLibrary.defaultProfile
         edits = r.edits; recipeName = r.name
         pushLook()
@@ -103,11 +128,18 @@ final class CameraModel: ObservableObject {
     }
 
     private func sceneDidUpdate(_ result: SceneAnalyzer.Result) {
-        guard settings.sceneSuggestions else { suggestedProfileID = nil; return }
+        guard settings.sceneSuggestions || isAutoLookActive else { suggestedProfileID = nil; return }
         let hour = Calendar.current.component(.hour, from: Date())
         let kind = SceneIntelligence.classify(labels: result.labels, faceCount: result.faceCount, histogram: histogram,
                                               colorTemperature: engine.readout.kelvin > 0 ? engine.readout.kelvin : nil, hourOfDay: hour)
         scene = kind
+        if isAutoLookActive {
+            suggestedProfileID = nil
+            if let settled = autoSelector.update(kind) { applyAutoLook(for: settled) }
+            return
+        }
+        autoSelector.reset()
+        guard settings.sceneSuggestions else { suggestedProfileID = nil; return }
         let picks = SceneIntelligence.recommendedProfiles(for: kind, favorites: settings.favoriteProfileIDs, usage: settings.profileUsage)
         let pick = picks.first { $0 != profile.id }
         suggestedProfileID = (kind == .general || isLookLocked) ? nil : pick
