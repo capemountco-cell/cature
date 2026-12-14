@@ -337,7 +337,7 @@ struct StandardDial: View {
         let reach: CGFloat = (shape.inner + shape.outer) / 2
         let centreX: CGFloat = reach * CGFloat(cos(middle))
         let centreY: CGFloat = reach * CGFloat(sin(middle))
-        let nudge = CGSize(width: side * (centreX - box.midX), height: -(centreY - box.midY))
+        let iconShift = CGSize(width: side * (centreX - box.midX), height: -(centreY - box.midY))
         return ZStack {
             shape.fill(ground)
             if film {
@@ -350,7 +350,7 @@ struct StandardDial: View {
                 .font(.system(size: 26, weight: .medium))
                 .foregroundStyle(ink)
                 .opacity(dimmed ? 0.4 : 1)
-                .offset(nudge)
+                .offset(iconShift)
         }
         .frame(width: box.width, height: box.height)
         .offset(x: side * box.midX, y: -box.midY)
