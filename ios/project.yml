@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.cature
   deploymentTarget:
     iOS: "17.0"
+    macOS: "14.0"
   createIntermediateGroups: true
   generateEmptyDirectories: false
   groupSortPosition: top
@@ -38,6 +39,7 @@ targets:
     sources:
       - path: CatureApp
       - path: Shared
+      - path: SyncShared
     dependencies:
       - target: SilverWidgets
       - package: CatureCore
@@ -63,6 +65,9 @@ targets:
         NSCameraUsageDescription: Silver uses the camera to take photographs.
         NSPhotoLibraryAddUsageDescription: Silver saves the photographs you export to your photo library.
         NSPhotoLibraryUsageDescription: Silver imports the photographs you choose so you can develop them with its film profiles.
+        NSLocalNetworkUsageDescription: Silver sends your photographs to the Mac you paired, over your own network, so you can free up this iPhone.
+        NSBonjourServices:
+          - _silversync._tcp
         NSLocationWhenInUseUsageDescription: Silver can tag photographs with where they were taken and work out sunrise for "share until sunrise". Location is optional.
         SupabaseURL: $(SUPABASE_URL)
         SupabasePublishableKey: $(SUPABASE_PUBLISHABLE_KEY)
@@ -125,6 +130,46 @@ targets:
         SKIP_INSTALL: "YES"
         SWIFT_EMIT_LOC_STRINGS: "NO"
 
+  # Silver for Mac: a menu bar app that keeps the folder your iPhone's photographs arrive in.
+  SilverMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: SilverMac
+      - path: SyncShared
+    dependencies:
+      - package: CatureCore
+    info:
+      path: SilverMac/Info.plist
+      properties:
+        CFBundleDisplayName: Silver
+        CFBundleName: Silver
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.photography
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: Silver
+        NSLocalNetworkUsageDescription: Silver for Mac receives photographs from the iPhones you paired, over your own network.
+        NSBonjourServices:
+          - _silversync._tcp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cature.mac
+        PRODUCT_NAME: Silver
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        GENERATE_INFOPLIST_FILE: "NO"
+        SWIFT_EMIT_LOC_STRINGS: "NO"
+        # Ad-hoc signed in CI (no developer certificate); not sandboxed so it can write to any folder you choose.
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: "NO"
+        COMBINE_HIDPI_IMAGES: "YES"
+      configs:
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: -O
+          SWIFT_COMPILATION_MODE: wholemodule
+
   CatureTests:
     type: bundle.unit-test
     platform: iOS
@@ -165,5 +210,13 @@ schemes:
       targets:
         - CatureTests
         - CatureUITests
+    archive:
+      config: Release
+  SilverMac:
+    build:
+      targets:
+        SilverMac: all
+    run:
+      config: Debug
     archive:
       config: Release

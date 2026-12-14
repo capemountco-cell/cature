@@ -16,6 +16,8 @@ final class AppModel: ObservableObject {
     let darkroom: Darkroom
     let camera: CameraModel
     let backend: Backend
+    /// The paired Mac's Silver folder, if any.
+    let macLink: MacLink
 
     @Published var destination: AppDestination?
     /// The small More sheet over the camera.
@@ -32,7 +34,11 @@ final class AppModel: ObservableObject {
         darkroom = Darkroom(container: container)
         camera = CameraModel(settings: settings, darkroom: darkroom)
         backend = Backend(darkroom: darkroom, settings: settings)
-        camera.onPhotoSaved = { [weak self] photo in self?.backend.photoCaptured(photo) }
+        macLink = MacLink(darkroom: darkroom, settings: settings)
+        camera.onPhotoSaved = { [weak self] photo in
+            self?.backend.photoCaptured(photo)
+            self?.macLink.syncSoon(after: 8)
+        }
         if AppModel.isUITesting { settings.hasOnboarded = true }
         darkroom.rebuildMissingRenders()
     }
@@ -49,6 +55,13 @@ final class AppModel: ObservableObject {
         guard url.scheme?.lowercased() == InviteLink.scheme else { return }
         // The Lock Screen widget: straight to the camera, whatever was open before.
         if url.host?.lowercased() == "camera" { destination = nil; return }
+        // Scanned from Silver for Mac's pairing code: this iPhone may now send photographs to that Mac.
+        if url.host?.lowercased() == "pair-mac" {
+            guard let pairing = MacSync.Pairing(url: url) else { toast = "That pairing code isn't complete. Show it again on the Mac."; return }
+            macLink.pair(pairing)
+            toast = "Paired with \(pairing.macName). Photographs go to its Silver folder while Silver is open on the same network."
+            return
+        }
         if let token = InviteLink.token(from: url) {
             backend.pendingJoinToken = token
             destination = .albums

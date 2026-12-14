@@ -53,8 +53,12 @@ struct RootView: View {
         .toast($model.toast)
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: if model.destination == nil && settings.hasOnboarded { model.camera.engine.start() }
-            case .background: model.camera.engine.stop()
+            case .active:
+                if model.destination == nil && settings.hasOnboarded { model.camera.engine.start() }
+                model.macLink.syncSoon()
+            case .background:
+                model.camera.engine.stop()
+                model.macLink.appDidEnterBackground()
             default: break
             }
         }

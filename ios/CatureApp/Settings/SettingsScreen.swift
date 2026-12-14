@@ -7,6 +7,7 @@ struct SettingsScreen: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var camera: CameraModel
     @EnvironmentObject private var backend: Backend
+    @EnvironmentObject private var model: AppModel
     @ObservedObject private var location = LocationProvider.shared
 
     var body: some View {
@@ -20,6 +21,13 @@ struct SettingsScreen: View {
                                    ? "On: every photograph is kept in Silver and a developed copy is added to Photos."
                                    : "Off: photographs live only inside Silver and skip the camera roll.")
                             .accessibilityIdentifier("cameraRollToggle")
+                    }
+
+                    Card(padding: 6) {
+                        NavigationLink { MacFolderView(link: model.macLink) } label: {
+                            linkRow("Mac folder", detail: model.macLink.pairing?.macName ?? "Free up this iPhone")
+                        }.buttonStyle(.plain)
+                        .accessibilityIdentifier("macFolderLink")
                     }
 
                     SectionHeader(title: "Dial").padding(.top, 6)

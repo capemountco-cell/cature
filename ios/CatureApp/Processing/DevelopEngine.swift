@@ -102,6 +102,13 @@ final class DevelopEngine {
         var props = metadata
         props[kCGImageDestinationLossyCompressionQuality as String] = clampD(quality, 0.3, 1)
         props[kCGImagePropertyOrientation as String] = 1
+        if type == .tiff {
+            // TIFF compression 1 = none: every pixel stored as rendered, nothing packed or approximated.
+            var tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
+            tiff[kCGImagePropertyTIFFCompression as String] = 1
+            props[kCGImagePropertyTIFFDictionary as String] = tiff
+            props.removeValue(forKey: kCGImageDestinationLossyCompressionQuality as String)
+        }
         CGImageDestinationAddImage(dest, image, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else {
             // HEIC encoding is unavailable on some simulators; fall back to JPEG rather than fail.

@@ -112,10 +112,39 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Silver for Mac (Release, Apple silicon and Intel, ad-hoc signed)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Cature.xcodeproj -scheme SilverMac -configuration Release \
+            -destination "generic/platform=macOS" \
+            -derivedDataPath "$RUNNER_TEMP/dd-mac" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            2>&1 | tee "$RUNNER_TEMP/mac-build.log" | grep -E "error:|\*\* " || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" "$RUNNER_TEMP/mac-build.log"
+
+      - name: Validate and zip the Mac app
+        id: macpackage
+        run: |
+          commit="${{ github.event.pull_request.head.sha || github.sha }}"
+          Scripts/package_mac.sh "$RUNNER_TEMP/dd-mac/Build/Products/Release/Silver.app" "$PWD/build" "${commit::7}"
+          name=$(cat build/mac-name.txt)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          {
+            echo "### $name.zip (Silver for Mac, ad-hoc signed)"
+            echo '```'
+            cat "build/$name.zip.sha256"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Surface errors
         if: failure()
         run: |
-          for f in core-tests sim-tests device-build; do
+          for f in core-tests sim-tests device-build mac-build; do
             [ -f "$RUNNER_TEMP/$f.log" ] || continue
             grep -E "error:|error -|XCTAssert|failed -|: error|Testing failed|BUILD FAILED" "$RUNNER_TEMP/$f.log" | sort -u | head -60 | while IFS= read -r line; do
               echo "::error title=$f::${line:0:900}"
@@ -131,6 +160,15 @@ jobs:
             ios/build/${{ steps.package.outputs.name }}.ipa.sha256
           if-no-files-found: error
 
+      - name: Upload Mac app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.macpackage.outputs.name }}
+          path: |
+            ios/build/${{ steps.macpackage.outputs.name }}.zip
+            ios/build/${{ steps.macpackage.outputs.name }}.zip.sha256
+          if-no-files-found: error
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -140,4 +178,5 @@ jobs:
             ${{ runner.temp }}/core-tests.log
             ${{ runner.temp }}/sim-tests.log
             ${{ runner.temp }}/device-build.log
+            ${{ runner.temp }}/mac-build.log
           if-no-files-found: ignore

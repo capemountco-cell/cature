@@ -149,6 +149,25 @@ supported device on iOS 17.
 - [ ] Largest Dynamic Type does not break the camera screen.
 - [ ] Smallest and largest supported screen sizes; Dynamic Island and home-button devices.
 
-## 14. Signing
+## 14. Silver for Mac
+
+- [ ] First open of the unzipped app needs right-click → Open; afterwards it opens normally and
+      shows only in the menu bar.
+- [ ] Pair iPhone… shows a QR code; the iPhone Camera app opens Silver and says it is paired.
+- [ ] Both devices ask for Local Network permission once; refusing on either shows "not found".
+- [ ] A new photograph appears in `~/Pictures/Silver/<year>/<date>/` within about 30 seconds,
+      with its originals and a `_developed.tif`.
+- [ ] `shasum -a 256` of an arrived DNG matches the same file exported from the iPhone as
+      original RAW; the TIFF opens in Preview at full resolution, 16 bits, compression none.
+- [ ] Changing a photograph's look replaces its TIFF on the next send; originals are untouched.
+- [ ] Deleting a file on the Mac: it is sent again on the next send.
+- [ ] Free up: the confirmation names the count and size; with the Mac asleep, nothing is
+      removed and the iPhone says the Mac couldn't be reached.
+- [ ] Free up with the Mac awake: those photographs leave the iPhone and remain in the folder.
+- [ ] Two hundred RAW photographs in one go: the iPhone keeps sending while Silver is open; the
+      Mac menu shows the most recent arrivals.
+- [ ] Make a New Code… on the Mac: the iPhone can no longer send until paired again.
+
+## 15. Signing
 
 - [ ] After 7 days with a free Apple ID the app stops opening; re-signing restores it with the library intact.

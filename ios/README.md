@@ -29,6 +29,9 @@ and tone pipeline and a library of film-style profiles, and keeps every edit non
 - **Film rolls.** A locked look, a frame limit and optional delayed development.
 - **Shared albums.** Private albums joined by invitation, with time-limited sharing sessions.
   This is the only feature that needs an account or a network.
+- **Mac folder.** Silver for Mac, a menu bar app, keeps every original byte for byte and a
+  developed 16-bit uncompressed TIFF in a Finder folder, sent directly over your own Wi-Fi with
+  TLS; then "Free up space" removes from the iPhone only what the Mac has confirmed by checksum.
 - **Export.** HEIC, JPEG, TIFF and original RAW, in Display P3 or sRGB, with location removed
   by default.
 
@@ -39,8 +42,11 @@ and tone pipeline and a library of film-style profiles, and keeps every edit non
 | `project.yml` | XcodeGen definition; `Cature.xcodeproj` is generated and not committed |
 | `Packages/CatureCore/` | Pure-Swift colour science, profiles, recipes and rules, with tests |
 | `CatureApp/` | The app: capture, rendering, storage, UI |
+| `SilverMac/` | Silver for Mac: the menu bar app that receives photographs into a folder |
+| `SyncShared/` | The encrypted local-network channel used by both apps |
 | `CatureTests/`, `CatureUITests/` | App unit tests and UI tests |
 | `Scripts/package_ipa.sh` | Validates a device build and packages the unsigned IPA |
+| `Scripts/package_mac.sh` | Validates the Mac app and zips it |
 | `supabase/` | Cature's database migrations, Edge Functions and access-control test |
 | `Documentation/` | The documents listed below |
 | `../.github/workflows/ios.yml` | CI |
@@ -62,7 +68,9 @@ belongs to the app.
 5. builds Release for physical devices (arm64) with code signing disabled;
 6. validates the bundle and packages `Silver-<version>-build<run number>-<commit>.ipa` with a
    SHA-256 (the run number is also the app's build number);
-7. uploads that IPA as an artifact of the same name, and **build-logs**.
+7. builds Silver for Mac (Release, Apple silicon and Intel, ad-hoc signed), validates it and zips
+   it as `Silver-Mac-<version>-build<run number>-<commit>.zip` with a SHA-256;
+8. uploads the IPA and the Mac zip as artifacts of the same names, and **build-logs**.
 
 Installing the artifact: [Documentation/SideloadlyInstall.md](Documentation/SideloadlyInstall.md).
 
@@ -129,4 +137,5 @@ To point the app at a different Supabase project, deploy `supabase/` there
 - [Backend](Documentation/Backend.md) and [backend contract](Documentation/BackendContract.md)
 - [Device testing checklist](Documentation/DeviceTestingChecklist.md)
 - [Installing with Sideloadly](Documentation/SideloadlyInstall.md)
+- [Silver for Mac](Documentation/MacFolder.md) — the Mac folder, pairing, freeing up space
 - [Privacy](PRIVACY.md) · [Licences](LICENSES.md)

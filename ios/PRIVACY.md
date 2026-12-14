@@ -52,6 +52,14 @@ Rules the design follows:
 The current backend is a Supabase project that also hosts other applications by the same owner;
 Cature's tables, storage and functions are separate from theirs, but the sign-in identity is shared.
 
+## Your Mac (optional)
+
+If you pair Silver for Mac, photographs go **directly from your iPhone to your own Mac** over
+your local network, encrypted with a key only the two devices share (it is in the pairing QR
+code and stored in the iPhone's Keychain). They do not pass through any server, and nothing is
+sent to a Mac you have not paired. "Free up space" deletes photographs from the iPhone only
+after you confirm and only once the Mac has confirmed, by checksum, that it holds every file.
+
 ## Permissions
 
 | Permission | Why | If refused |
@@ -59,6 +67,7 @@ Cature's tables, storage and functions are separate from theirs, but the sign-in
 | Camera | Taking photographs | You can still import and develop photographs |
 | Photos (add) | Saving exports to your library | Use the share sheet or Files instead |
 | Photos (read) | Importing photographs you pick | Importing from Photos is unavailable |
+| Local network | Finding and sending to the Mac you paired | Silver for Mac can't receive photographs |
 | Location (while using) | Optional geotagging; sunrise time | Photographs are not geotagged; choose another session length |
 
 ## Deleting your data
