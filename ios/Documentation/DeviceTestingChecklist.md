@@ -35,6 +35,11 @@ every result.
 - [ ] Grid and level display correctly.
 - [ ] Exposure advice and scene suggestions appear only as suggestions; the look never changes by itself.
 
+- [ ] Portrait light: frame a face under one lamp. Move the lamp from beside the camera, to 45°
+      to the side and high, to 90° to the side. The label under the tips should go from flat to
+      loop or Rembrandt to split, with the side matching the lamp. With a white card on the
+      shadow side, split should become split with fill. With no face, the label goes away.
+
 ## 3. Capture, per lens (0.5×, 1×, each telephoto, front)
 
 For each lens record which formats the format badge offers.

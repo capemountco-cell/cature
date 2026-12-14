@@ -15,6 +15,11 @@ and tone pipeline and a library of film-style profiles, and keeps every edit non
   bracket), ProRAW, and a standard HEIC mode; each photograph records what was really captured.
   Manual exposure, focus and white balance, lens selection, flash, timer; a live viewfinder
   rendered through the look engine, with histogram, zebras, focus peaking, grid and level.
+- **Portrait light.** With a face in frame, the viewfinder names the light the way a photographer
+  would: flat, butterfly, clamshell, loop, Rembrandt, split or split with fill, with its side,
+  lighting ratio, broad or short, rim light and high or low key. It is measured on the phone from
+  the face's own brightness, and the automatic portrait look keeps dramatic shadows dark and gives
+  flat light some shape. Nothing in the picture is generated or replaced.
 - **Rendering.** A scene-linear BT.2020 pipeline: white balance, film colour response, density,
   a sensitometric tone curve, OKLab colour controls, gamut compression, halation, bloom,
   diffusion and procedural grain. 52 bundled profiles in four families.

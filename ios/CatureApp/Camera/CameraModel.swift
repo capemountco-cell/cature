@@ -19,6 +19,8 @@ final class CameraModel: ObservableObject {
     @Published private(set) var histogram = Histogram()
     @Published private(set) var advice = ExposureAdvice(biasDelta: 0, message: nil, suggestFusion: false)
     @Published private(set) var scene: SceneKind = .general
+    /// How the face in a portrait is lit (Rembrandt, split, loop…), held steady across readings.
+    @Published private(set) var portraitLight: PortraitLight.Reading?
     @Published private(set) var suggestedProfileID: String?
     @Published private(set) var lastPhotoID: UUID?
     @Published private(set) var countdown: Int?
@@ -69,6 +71,7 @@ final class CameraModel: ObservableObject {
     /// True while Cature is choosing the film itself (not during a loaded roll, which locks the look).
     var isAutoLookActive: Bool { settings.autoLook && !isLookLocked }
     private var autoSelector = AutoLookSelector()
+    private var lightFilter = PortraitLightFilter()
 
     /// A film chosen by hand. This is the user's decision, so it switches automatic selection off.
     func select(profile p: FilmProfile) {
@@ -89,10 +92,12 @@ final class CameraModel: ObservableObject {
     }
 
     /// Applies the film Cature picked for `kind`, adapted to the scene (night scenes get their
-    /// shadows back; see `NightCalibration`). Does not touch the user's own last choice.
+    /// shadows back; see `NightCalibration`; portraits keep what their light is doing; see
+    /// `PortraitLight`). Does not touch the user's own last choice.
     private func applyAutoLook(for kind: SceneKind, sceneEV: Double?) {
         let picks = SceneIntelligence.recommendedProfiles(for: kind, favorites: settings.favoriteProfileIDs, usage: settings.profileUsage)
-        let adapted = SceneIntelligence.autoEdits(for: kind, histogram: histogram, sceneEV: sceneEV)
+        var adapted = SceneIntelligence.autoEdits(for: kind, histogram: histogram, sceneEV: sceneEV)
+        if kind == .portrait, let light = portraitLight { adapted = PortraitLight.edits(for: light) }
         guard let id = picks.first, let p = ProfileLibrary.profile(id: id),
               p.id != profile.id || recipeName != nil || edits != adapted else { return }
         profile = p; edits = adapted; recipeName = nil
@@ -134,16 +139,27 @@ final class CameraModel: ObservableObject {
     }
 
     private func sceneDidUpdate(_ result: SceneAnalyzer.Result) {
-        guard settings.sceneSuggestions || isAutoLookActive else { suggestedProfileID = nil; return }
+        guard settings.sceneSuggestions || isAutoLookActive else {
+            suggestedProfileID = nil
+            lightFilter.reset(); portraitLight = nil
+            return
+        }
         let hour = Calendar.current.component(.hour, from: Date())
         let r = engine.readout
         let ev = SceneIntelligence.sceneEV100(iso: r.iso, shutterSeconds: r.shutterSeconds, aperture: r.aperture, bias: r.bias)
         let kind = SceneIntelligence.classify(labels: result.labels, faceCount: result.faceCount, histogram: histogram,
                                               colorTemperature: r.kelvin > 0 ? r.kelvin : nil, hourOfDay: hour, sceneEV: ev)
         scene = kind
+        let lightChanged = lightFilter.update(kind == .portrait ? result.light : nil)
+        if lightChanged { portraitLight = lightFilter.current }
         if isAutoLookActive {
             suggestedProfileID = nil
-            if let settled = autoSelector.update(kind) { applyAutoLook(for: settled, sceneEV: ev) }
+            if let settled = autoSelector.update(kind) {
+                applyAutoLook(for: settled, sceneEV: ev)
+            } else if lightChanged, autoSelector.stable == .portrait {
+                // Same portrait, different light: keep the look in step with it.
+                applyAutoLook(for: .portrait, sceneEV: ev)
+            }
             return
         }
         autoSelector.reset()

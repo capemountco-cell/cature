@@ -213,12 +213,30 @@ struct CameraScreen: View {
                 if let message = camera.advice.message {
                     tip(message, icon: nil) { camera.applyAdvice() }.disabled(camera.advice.biasDelta == 0)
                 }
+                if let light = camera.portraitLight { lightLabel(light) }
             }
             Spacer()
         }
         .padding(.horizontal, 14).padding(.top, 8)
         .environment(\.colorScheme, .dark)
         .animation(.easeOut(duration: 0.2), value: showDial)
+    }
+
+    /// How the face in frame is lit, named the way a photographer would: "Rembrandt light", and
+    /// under it where the light comes from and the lighting ratio. Read-only; it changes nothing.
+    private func lightLabel(_ light: PortraitLight.Reading) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(light.title).font(Theme.body(12, weight: .semibold))
+            Text(light.detail).font(Theme.body(11)).foregroundStyle(Theme.secondary)
+        }
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(light.title). \(light.detail.replacingOccurrences(of: " · ", with: ", ").replacingOccurrences(of: "1:", with: "1 to ")).")
+        .accessibilityHint(light.pattern.explanation)
+        .accessibilityIdentifier("portraitLight")
+        .animation(.easeOut(duration: 0.2), value: light.pattern)
     }
 
     private func tip(_ text: String, icon: String?, action: @escaping () -> Void) -> some View {
