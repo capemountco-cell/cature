@@ -1,38 +1,90 @@
 import SwiftUI
 
 /// Where the standard dial's corner leads: the other places in Silver, and the choice of dial.
-struct MoreScreen: View {
+/// A small sheet that slides up over the running camera and stops short of half the screen.
+/// Swipe it down, or tap the picture above it, to put it away.
+struct MoreSheet: View {
     @EnvironmentObject private var app: AppModel
-    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var pull: CGFloat = 0
 
     var body: some View {
-        SheetScaffold(title: "More") {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    row("Albums", "Share with people you choose", id: "albumsButton") { app.destination = .albums }
-                    row("Rolls", "Shoot a set with one film", id: "rollsButton") { app.destination = .rolls }
-                    row("Looks", "Every film and recipe", id: "looksButton") { app.destination = .looks }
-                    row("Settings", nil, id: "settingsButton") { app.destination = .settings }
-                    SectionHeader(title: "Dial").padding(.top, 10)
-                    DialStylePicker()
-                }
-                .padding(16)
+        ZStack(alignment: .bottom) {
+            if app.showMore {
+                scrim.transition(.opacity)
+                panel.transition(reduceMotion ? .opacity : .move(edge: .bottom))
             }
         }
+        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: app.showMore)
     }
 
-    private func row(_ title: String, _ note: String?, id: String, action: @escaping () -> Void) -> some View {
-        Button { Haptics.tap(); action() } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Theme.body(18, weight: .semibold)).foregroundStyle(Theme.text)
-                if let note { Text(note).font(Theme.body(13)).foregroundStyle(Theme.text.opacity(0.75)) }
+    private func close() { app.showMore = false }
+
+    private var scrim: some View {
+        Color.black.opacity(0.45)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture { close() }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("moreClose")
+    }
+
+    private var shape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+    }
+
+    private var panel: some View {
+        let columns: [GridItem] = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+        return VStack(alignment: .leading, spacing: 0) {
+            Capsule().fill(Color.white.opacity(0.55))
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity, minHeight: 22)
+                .accessibilityHidden(true)
+            LazyVGrid(columns: columns, spacing: 10) {
+                tile("Albums", hint: "Share with people you choose", id: "albumsButton", to: .albums)
+                tile("Rolls", hint: "Shoot a set with one film", id: "rollsButton", to: .rolls)
+                tile("Looks", hint: "Every film and recipe", id: "looksButton", to: .looks)
+                tile("Settings", hint: "", id: "settingsButton", to: .settings)
             }
-            .padding(.horizontal, 20)
-            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.frost))
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            SectionHeader(title: "Dial").padding(.top, 16).padding(.bottom, 8)
+            DialStylePicker()
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        .background(shape.fill(Color(hex: 0x161616)).ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { shape.stroke(Color.white.opacity(0.18), lineWidth: 1).allowsHitTesting(false) }
+        .environment(\.colorScheme, .dark)
+        .offset(y: max(0, pull))
+        .gesture(
+            DragGesture(minimumDistance: 8)
+                .updating($pull) { value, state, _ in state = value.translation.height }
+                .onEnded { value in
+                    if value.translation.height > 70 || value.predictedEndTranslation.height > 220 { close() }
+                }
+        )
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: pull)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { close() }
+        .accessibilityIdentifier("moreSheet")
+    }
+
+    private func tile(_ title: String, hint: String, id: String, to destination: AppDestination) -> some View {
+        Button {
+            Haptics.tap()
+            app.showMore = false
+            app.destination = destination
+        } label: {
+            Text(title).font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.text)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.frost))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityHint(hint)
         .accessibilityIdentifier(id)
     }
 }

@@ -182,8 +182,7 @@ struct StandardDial: View {
 
     private func openMore() {
         Haptics.tap()
-        show("MENU", "More")
-        app.destination = .more
+        app.showMore = true
     }
 
     private func activate(_ target: StandardDialTarget) {

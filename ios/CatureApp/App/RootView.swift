@@ -11,6 +11,7 @@ struct RootView: View {
         ZStack {
             Theme.background.ignoresSafeArea()
             CameraScreen()
+            MoreSheet()
         }
         .fullScreenCover(item: $model.destination) { destination in
             Group {
@@ -20,7 +21,6 @@ struct RootView: View {
                 case .rolls: FilmRollsScreen()
                 case .albums: SharedAlbumsScreen()
                 case .settings: SettingsScreen()
-                case .more: MoreScreen()
                 }
             }
             .environmentObject(model)

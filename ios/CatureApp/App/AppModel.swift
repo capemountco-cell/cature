@@ -4,7 +4,7 @@ import CatureCore
 
 /// Full-screen destinations reachable from the camera.
 enum AppDestination: String, Identifiable {
-    case gallery, looks, rolls, albums, settings, more
+    case gallery, looks, rolls, albums, settings
     var id: String { rawValue }
 }
 
@@ -18,6 +18,8 @@ final class AppModel: ObservableObject {
     let backend: Backend
 
     @Published var destination: AppDestination?
+    /// The small More sheet over the camera.
+    @Published var showMore = false
     /// A recipe received through a link, QR code or file, waiting for the user to accept it.
     @Published var incomingRecipe: Recipe?
     @Published var toast: String?
