@@ -40,8 +40,6 @@ struct GalleryScreen: View {
     @State private var importing = false
     @State private var toast: String?
     @State private var now = Date()
-    // Opens tall, so the collage fills the screen in black; it can still be pulled down to half.
-    @State private var detent: PresentationDetent = .large
 
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
     /// A pinboard collage on pure black: three photographs side by side, each in its own shape,
@@ -81,7 +79,8 @@ struct GalleryScreen: View {
             }
         }
         .tint(Theme.champagne)
-        .presentationDetents([.medium, .large], selection: $detent)
+        // One height only: a swipe down closes the library outright, with no half-open stop.
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
         .presentationBackground(Color.black)

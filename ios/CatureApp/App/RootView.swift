@@ -13,8 +13,7 @@ struct RootView: View {
             CameraScreen()
             MoreSheet()
         }
-        // The library is a sheet: it opens halfway over the live camera, pushes up to full height
-        // and pulls down to close. Everything else still takes the whole screen.
+        // The library is a full-height sheet over the live camera; a swipe down closes it. Everything else still takes the whole screen.
         .sheet(isPresented: libraryShown) {
             GalleryScreen()
                 .environmentObject(model)
