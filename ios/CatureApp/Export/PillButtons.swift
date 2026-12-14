@@ -27,7 +27,7 @@ private struct ThumbPillBody<Label: View>: View {
             .foregroundStyle(primary ? Theme.background : (tint ?? Theme.text))
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity, minHeight: height)
-            .background(Capsule().fill(primary ? (tint ?? Theme.amber) : Theme.raised))
+            .background(Capsule().fill(primary ? (tint ?? Theme.primaryFill) : Theme.frost))
             .opacity(isEnabled ? (pressed ? 0.7 : 1) : 0.4)
             .contentShape(Capsule())
     }

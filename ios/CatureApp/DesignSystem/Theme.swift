@@ -12,6 +12,10 @@ enum Theme {
     static let amber = Color(hex: 0xF47835)
     static let divider = Color(hex: 0x2B2B2B)
     static let danger = Color(hex: 0xE5534B)
+    /// Translucent white used for frosted controls over pictures and dark surfaces.
+    static let frost = Color.white.opacity(0.14)
+    /// Fill of the main action on a screen.
+    static let primaryFill = Color.white
 
     static let corner: CGFloat = 14
     static let minTouch: CGFloat = 44

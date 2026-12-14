@@ -60,7 +60,7 @@ struct PillButtonStyle: ButtonStyle {
             .font(Theme.body(17, weight: primary ? .bold : .semibold))
             .foregroundStyle(primary ? Theme.background : (color ?? Theme.text))
             .frame(maxWidth: .infinity, minHeight: height)
-            .background(Capsule().fill(primary ? (color ?? Theme.amber) : Theme.raised))
+            .background(Capsule().fill(primary ? (color ?? Theme.primaryFill) : Theme.frost))
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)

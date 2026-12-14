@@ -14,25 +14,114 @@ struct CameraScreen: View {
 
     private var engine: CameraEngine { camera.engine }
 
+    /// The camera opens with nothing but the picture and the capture button.
+    /// Everything else lives in one frosted panel, revealed by swiping up from the capture button.
+    @State private var showOptions = false
+    private let bandHeight: CGFloat = 168
+
     var body: some View {
-        VStack(spacing: 8) {
-            viewfinder
-            if camera.showManual { ManualControlsPanel() }
-            ProfileStrip()
-            toolsRow
-            CaptureSlab(busy: engine.isCapturing, counting: camera.countdown != nil,
-                        caption: camera.roll.map { "\($0.name) · \($0.state.counter)" }) { camera.shutterPressed() }
-                .padding(.horizontal, 14)
-            bottomRow
+        ZStack(alignment: .bottom) {
+            viewfinder.ignoresSafeArea()
+            statusLayer
+            if showOptions {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { setOptions(false) }
+                    .accessibilityHidden(true)
+                optionsPanel
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, bandHeight - 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            CaptureBand(height: bandHeight, busy: engine.isCapturing, counting: camera.countdown != nil, optionsOpen: showOptions,
+                        caption: camera.roll.map { "\($0.name) · \($0.state.counter)" },
+                        onCapture: { camera.shutterPressed() }, onOptions: { setOptions($0) })
         }
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-        .background(Theme.background.ignoresSafeArea())
+        .background(Color.black.ignoresSafeArea())
         .toast($camera.toast)
         .sheet(isPresented: $showModes) {
             CaptureModeSheet().presentationDetents([.medium, .large]).presentationBackground(Theme.surface)
         }
         .onAppear { if settings.hasOnboarded && app.destination == nil { engine.start() } }
+        .onChange(of: app.destination) { _, destination in if destination != nil { showOptions = false } }
+    }
+
+    private func setOptions(_ open: Bool) {
+        guard open != showOptions else { return }
+        Haptics.tick()
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) { showOptions = open }
+    }
+
+    /// The one panel that holds everything that is not Capture.
+    private var optionsPanel: some View {
+        VStack(spacing: 14) {
+            if camera.showManual { ManualControlsPanel() }
+            lookRow
+            toolsRow
+            navRow
+        }
+        .padding(16)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.18)))
+        .environment(\.colorScheme, .dark)
+        .accessibilityIdentifier("optionsPanel")
+    }
+
+    /// Shows the film in use (and the scene, while Silver is choosing) and opens Looks.
+    private var lookRow: some View {
+        Button { Haptics.tap(); app.destination = .looks } label: {
+            HStack(spacing: 12) {
+                Image(systemName: camera.isAutoLookActive ? "sparkles" : "camera.aperture")
+                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(camera.isAutoLookActive ? "AUTO LOOK · \(camera.scene.title.uppercased())" : (camera.isLookLocked ? "ROLL LOADED" : "LOOK"))
+                        .font(Theme.label(11)).tracking(1.1).foregroundStyle(Theme.text.opacity(0.8))
+                    Text(camera.lookTitle).font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text("Change").font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.text.opacity(0.8))
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.frost))
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(LiquidPressStyle(scale: 0.97))
+        .accessibilityLabel(camera.isAutoLookActive
+                            ? "Auto look. \(camera.scene.title) scene, using \(camera.lookTitle). Change look"
+                            : "Look: \(camera.lookTitle). Change look")
+        .accessibilityIdentifier("looksButton")
+    }
+
+    private var navRow: some View {
+        let items: [AnyView] = [
+            AnyView(navButton("photo.on.rectangle", "Library", id: "galleryButton") { app.destination = .gallery }),
+            AnyView(navButton("person.2", "Albums", id: "albumsButton", dot: backend.activeSharing != nil) { app.destination = .albums }),
+            AnyView(navButton("film", "Rolls", id: "rollsButton") { app.destination = .rolls }),
+            AnyView(navButton("gearshape", "Settings", id: "settingsButton") { app.destination = .settings }),
+        ]
+        return HStack(spacing: 10) {
+            ForEach(Array((settings.leftHanded ? items.reversed() : items).enumerated()), id: \.offset) { _, view in view }
+        }
+    }
+
+    private func navButton(_ icon: String, _ title: String, id: String, dot: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 18, weight: .medium))
+                Text(title).font(Theme.body(12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.frost))
+            .overlay(alignment: .topTrailing) {
+                if dot { Circle().fill(Theme.amber).frame(width: 9, height: 9).padding(8) }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(LiquidPressStyle(scale: 0.95))
+        .accessibilityLabel(dot ? "\(title), sharing is on" : title)
+        .accessibilityIdentifier(id)
     }
 
     // MARK: Thumb-zone controls
@@ -58,7 +147,6 @@ struct CameraScreen: View {
                 view
             }
         }
-        .padding(.horizontal, 14)
     }
 
     private func tool(_ icon: String, _ label: String, active: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
@@ -66,7 +154,7 @@ struct CameraScreen: View {
             Image(systemName: icon).font(.system(size: 19, weight: .medium))
                 .foregroundStyle(active ? Theme.background : Theme.text)
                 .frame(width: 52, height: 52)
-                .background(Circle().fill(active ? Theme.amber : Theme.raised))
+                .background(Circle().fill(active ? Color.white : Theme.frost))
         }
         .buttonStyle(LiquidPressStyle())
         .disabled(!enabled).opacity(enabled ? 1 : 0.35)
@@ -79,7 +167,7 @@ struct CameraScreen: View {
             Text(text).font(Theme.mono(15, weight: .bold))
                 .foregroundStyle(active ? Theme.background : Theme.text)
                 .frame(width: 52, height: 52)
-                .background(Circle().fill(active ? Theme.amber : Theme.raised))
+                .background(Circle().fill(active ? Color.white : Theme.frost))
         }
         .buttonStyle(LiquidPressStyle())
         .accessibilityLabel(label)
@@ -103,37 +191,11 @@ struct CameraScreen: View {
                 .foregroundStyle(camera.plan.format.isRAW ? Theme.background : Theme.text)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(width: 52, height: 52)
-                .background(Circle().fill(camera.plan.format.isRAW ? Theme.champagne : Theme.raised))
+                .background(Circle().fill(camera.plan.format.isRAW ? Color.white : Theme.frost))
         }
         .buttonStyle(LiquidPressStyle())
         .accessibilityLabel("Capture mode: \(settings.captureMode.title), recording \(camera.plan.format.badge)")
         .accessibilityIdentifier("captureModeButton")
-    }
-
-    private var bottomRow: some View {
-        let items: [AnyView] = [
-            AnyView(Button { app.destination = .gallery } label: {
-                HStack(spacing: 10) { LastPhotoButton(); Text("Library") }
-            }.buttonStyle(PillButtonStyle(height: 60)).accessibilityIdentifier("galleryButton")),
-            AnyView(Button("Looks") { app.destination = .looks }.buttonStyle(PillButtonStyle(height: 60)).accessibilityIdentifier("looksButton")),
-            AnyView(Menu {
-                Button { app.destination = .rolls } label: { Label("Film rolls", systemImage: "film") }
-                Button { app.destination = .albums } label: { Label("Shared albums", systemImage: "person.2") }
-                Button { app.destination = .settings } label: { Label("Settings", systemImage: "gearshape") }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
-                    .frame(width: 60, height: 60).background(Circle().fill(Theme.raised))
-                    .overlay(alignment: .topTrailing) {
-                        if backend.activeSharing != nil { Circle().fill(Theme.amber).frame(width: 10, height: 10).padding(6) }
-                    }
-            }
-            .accessibilityLabel("More: film rolls, shared albums, settings")
-            .accessibilityIdentifier("moreButton")),
-        ]
-        return HStack(spacing: 10) {
-            ForEach(Array((settings.leftHanded ? items.reversed() : items).enumerated()), id: \.offset) { _, view in view }
-        }
-        .padding(.horizontal, 14)
     }
 
     private var flashIcon: String {
@@ -169,7 +231,6 @@ struct CameraScreen: View {
                     if settings.showGrid { GridOverlay().allowsHitTesting(false) }
                     if settings.showLevel { LevelOverlay().allowsHitTesting(false) }
                     if let p = focusPoint { FocusReticle().position(p).allowsHitTesting(false) }
-                    overlays
                     if case .interrupted(let reason) = engine.status { statusMessage("pause.circle", reason) }
                 case .unauthorized:
                     VStack(spacing: 14) {
@@ -188,9 +249,7 @@ struct CameraScreen: View {
                         .shadow(radius: 8).accessibilityLabel("\(n) seconds")
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
-        .padding(.horizontal, 6)
         .animation(.easeOut(duration: 0.08), value: camera.shutterFlash)
     }
 
@@ -204,54 +263,59 @@ struct CameraScreen: View {
         .padding(24)
     }
 
-    private var overlays: some View {
-        VStack {
+    /// What sits over the picture. With the options closed this is only what the photographer must
+    /// know (sharing is on, a save is running); the readouts and tips appear with the options.
+    private var statusLayer: some View {
+        VStack(spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
-                    ExposureReadoutView(readout: engine.readout, manual: engine.isManualExposure, locked: engine.isExposureLocked)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().fill(Color.black.opacity(0.45)))
+                    if showOptions {
+                        ExposureReadoutView(readout: engine.readout, manual: engine.isManualExposure, locked: engine.isExposureLocked)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
                     if let sharing = backend.activeSharing {
                         HStack(spacing: 5) {
                             Circle().fill(Theme.amber).frame(width: 7, height: 7)
                             Text("Sharing to \(sharing.albumTitle)").font(Theme.label(11)).foregroundStyle(Theme.text)
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Capsule().fill(Color.black.opacity(0.55)))
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
                         .accessibilityLabel("Photographs are being shared to \(sharing.albumTitle)")
                     }
                     if camera.pendingSaves > 0 { Badge(text: "Saving") }
                 }
                 Spacer()
-                if settings.showHistogram { HistogramView(histogram: camera.histogram).frame(width: 96, height: 44) }
+                if showOptions && settings.showHistogram { HistogramView(histogram: camera.histogram).frame(width: 96, height: 44) }
+            }
+            if showOptions {
+                if let id = camera.suggestedProfileID, let p = ProfileLibrary.profile(id: id) {
+                    tip("\(camera.scene.title): try \(p.name)", icon: "sparkles") { camera.select(profile: p) }
+                        .accessibilityHint("Switches the film profile")
+                }
+                if let message = camera.advice.message {
+                    tip(message, icon: nil) { camera.applyAdvice() }.disabled(camera.advice.biasDelta == 0)
+                }
             }
             Spacer()
-            if let id = camera.suggestedProfileID, let p = ProfileLibrary.profile(id: id) {
-                Button { camera.select(profile: p) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "sparkles").font(.system(size: 11))
-                        Text("\(camera.scene.title): try \(p.name)").font(Theme.body(12, weight: .medium))
-                    }
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 12).frame(minHeight: 32)
-                    .background(Capsule().fill(Color.black.opacity(0.6)))
-                    .frame(minHeight: Theme.minTouch)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Switches the film profile")
-            }
-            if let message = camera.advice.message {
-                Button { camera.applyAdvice() } label: {
-                    Text(message).font(Theme.body(12, weight: .medium)).foregroundStyle(Theme.background)
-                        .padding(.horizontal, 12).frame(minHeight: 30)
-                        .background(Capsule().fill(Theme.champagne))
-                        .frame(minHeight: Theme.minTouch)
-                }
-                .buttonStyle(.plain)
-                .disabled(camera.advice.biasDelta == 0)
-            }
         }
-        .padding(10)
+        .padding(.horizontal, 14).padding(.top, 8)
+        .environment(\.colorScheme, .dark)
+        .animation(.easeOut(duration: 0.2), value: showOptions)
+    }
+
+    private func tip(_ text: String, icon: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: 11)) }
+                Text(text).font(Theme.body(12, weight: .medium))
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 12).frame(minHeight: 32)
+            .background(.ultraThinMaterial, in: Capsule())
+            .frame(minHeight: Theme.minTouch)
+        }
+        .buttonStyle(.plain)
     }
 
     private func focus(at location: CGPoint, in size: CGSize) {
@@ -271,27 +335,64 @@ struct CameraScreen: View {
 
 // MARK: - Pieces
 
-/// The capture control: a full-width slab in the thumb zone instead of a small round shutter.
-struct CaptureSlab: View {
+/// The capture control. It looks like a slim white pill, but the whole band across the bottom of
+/// the screen takes the photograph, so a thumb that lands near the pill still captures.
+/// Swiping up from the band reveals the options; swiping down hides them.
+struct CaptureBand: View {
+    let height: CGFloat
     let busy: Bool
     let counting: Bool
+    let optionsOpen: Bool
     var caption: String?
-    let action: () -> Void
+    let onCapture: () -> Void
+    let onOptions: (Bool) -> Void
+    @GestureState private var pressed = false
+
+    private var blocked: Bool { busy && !counting }
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text(counting ? "Cancel timer" : "Capture").font(.system(size: 21, weight: .bold))
-                if let caption, !counting { Text(caption).font(Theme.mono(11)).opacity(0.75) }
+        VStack(spacing: 12) {
+            Spacer(minLength: 0)
+            // A hint that more lives above; it is part of the band, not a second button.
+            Image(systemName: optionsOpen ? "chevron.compact.down" : "chevron.compact.up")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.8))
+                .shadow(color: .black.opacity(0.5), radius: 4)
+                .accessibilityHidden(true)
+            VStack(spacing: 1) {
+                Text(counting ? "Cancel timer" : "Capture").font(.system(size: 17, weight: .semibold))
+                if let caption, !counting { Text(caption).font(Theme.mono(10)).opacity(0.7) }
             }
-            .foregroundStyle(Theme.background)
-            .frame(maxWidth: .infinity, minHeight: 96)
-            .background(Capsule().fill(busy && !counting ? Theme.amber.opacity(0.55) : Theme.amber))
-            .contentShape(Capsule())
+            .foregroundStyle(Color.black)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Capsule().fill(Color.white.opacity(blocked ? 0.55 : 1)))
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+            .padding(.horizontal, 45)
+            .scaleEffect(pressed ? 0.95 : 1)
+            .animation(.spring(response: 0.28, dampingFraction: 0.6), value: pressed)
         }
-        .buttonStyle(LiquidPressStyle(scale: 0.965))
-        .disabled(busy && !counting)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($pressed) { value, state, _ in
+                    state = abs(value.translation.height) < 16 && abs(value.translation.width) < 24
+                }
+                .onEnded { value in
+                    let dy = value.translation.height, dx = value.translation.width
+                    if dy < -36, abs(dy) > abs(dx) { onOptions(true) }
+                    else if dy > 36, abs(dy) > abs(dx) { onOptions(false) }
+                    else if abs(dy) < 16, abs(dx) < 24, !blocked { onCapture() }
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(counting ? "Cancel timer" : "Take photograph")
+        .accessibilityHint("Swipe up for options")
+        .accessibilityAction { if !blocked { onCapture() } }
+        .accessibilityAction(named: optionsOpen ? "Hide options" : "Show options") { onOptions(!optionsOpen) }
         .accessibilityIdentifier("shutterButton")
     }
 }

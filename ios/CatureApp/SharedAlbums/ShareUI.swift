@@ -9,7 +9,7 @@ struct SharePillStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill: Color = kind == .primary ? Theme.amber : Theme.raised
+        let fill: Color = kind == .primary ? Theme.primaryFill : Theme.frost
         let text: Color = kind == .primary ? Theme.background : (kind == .destructive ? Theme.danger : Theme.text)
         return configuration.label
             .font(Theme.body(17, weight: .semibold))
