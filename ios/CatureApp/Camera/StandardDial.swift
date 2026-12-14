@@ -232,6 +232,8 @@ struct StandardDial: View {
             if engine.isManualExposure { engine.setAutoExposure() }
             if engine.isManualFocus { engine.setAutoFocus() }
             if engine.isManualWhiteBalance { engine.setAutoWhiteBalance() }
+            // Say in words that Silver is choosing the film, and which one it has picked.
+            if camera.isAutoLookActive { show("AUTO LOOK", camera.lookTitle) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("standardDial")
@@ -302,6 +304,8 @@ struct StandardDial: View {
         switch target {
         case .flash: return flashFill
         case .camera: return isFront ? Color.white : nil
+        // Automatic look is a switched-on state: amber, like flash on auto, means Silver decides.
+        case .look: return camera.isAutoLookActive ? Theme.amber : nil
         default: return nil
         }
     }
