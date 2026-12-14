@@ -189,15 +189,33 @@ private struct ActiveSharingBanner: View {
 private struct AlbumRowView: View {
     let album: AlbumRow
     @EnvironmentObject private var backend: Backend
+    @State private var recent: [SharedPhotoRow] = []
+    @State private var loaded = false
 
     var body: some View {
         let counts = backend.uploadCounts(albumID: album.id)
         let members = backend.memberCounts[album.id] ?? 1
-        HStack(spacing: 14) {
-            AlbumCoverView(album: album)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(album.title).font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
-                Text(subtitle(members: members)).font(Theme.body(13)).foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            // The three newest photographs, as the same tall tiles the library uses.
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { index in
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.frost)
+                        if index < recent.count {
+                            RemoteImage(path: recent[index].thumbPath ?? recent[index].storagePath)
+                        } else if index == 0 && loaded {
+                            Image(systemName: "photo.on.rectangle").font(.system(size: 20)).foregroundStyle(Theme.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
+            .accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline) {
+                Text(album.title).font(Theme.body(18, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                Spacer(minLength: 8)
                 if backend.activeSharing?.albumID == album.id {
                     Text("SHARING NOW").font(Theme.label(10, weight: .bold)).tracking(1).foregroundStyle(Theme.amber)
                 } else if counts.failed > 0 {
@@ -206,14 +224,15 @@ private struct AlbumRowView: View {
                     Text("\(counts.pending) waiting to upload").font(Theme.body(12)).foregroundStyle(Theme.champagne)
                 }
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").foregroundStyle(Theme.secondary)
+            Text(subtitle(members: members)).font(Theme.body(13)).foregroundStyle(Theme.secondary)
         }
-        .padding(14)
-        .frame(minHeight: 76)
-        .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.surface))
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .task(id: "\(album.id)-\(backend.uploadRevision)") {
+            if let photos = try? await backend.fetchPhotos(albumID: album.id) { recent = Array(photos.prefix(3)) }
+            loaded = true
+        }
     }
 
     private func subtitle(members: Int) -> String {

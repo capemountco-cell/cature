@@ -153,7 +153,10 @@ struct GalleryScreen: View {
                     }
                     .padding(.bottom, 20)
                 }
-                if selecting { selectionBar } else { bottomBar }
+                // The bar floats as frosted glass; photographs scroll underneath it.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if selecting { selectionBar } else { bottomBar }
+                }
             }
         }
     }
@@ -247,7 +250,7 @@ struct GalleryScreen: View {
     private var bottomBar: some View {
         HStack(spacing: 10) {
             Button { dismiss() } label: { Label("Camera", systemImage: "camera.fill") }
-                .buttonStyle(ThumbPillButtonStyle(primary: true))
+                .buttonStyle(ThumbPillButtonStyle(primary: true, height: 60))
                 .accessibilityHint("Closes the library")
             Menu {
                 Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
@@ -257,7 +260,7 @@ struct GalleryScreen: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Theme.text)
                     .frame(width: 64, height: 64)
-                    .background(Circle().fill(Theme.raised))
+                    .background(Circle().fill(Theme.frost))
             }
             .accessibilityLabel("Import")
             if !photos.isEmpty {
@@ -266,8 +269,11 @@ struct GalleryScreen: View {
                     .frame(maxWidth: 120)
             }
         }
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
-        .background(Theme.background)
+        .padding(8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
+        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
     }
 
     private var selectionBar: some View {
@@ -287,14 +293,17 @@ struct GalleryScreen: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Theme.danger)
                     .frame(width: 64, height: 64)
-                    .background(Circle().fill(Theme.raised))
+                    .background(Circle().fill(Theme.frost))
             }
             .disabled(selection.isEmpty)
             .opacity(selection.isEmpty ? 0.4 : 1)
             .accessibilityLabel("Delete selected")
         }
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
-        .background(Theme.background)
+        .padding(8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
+        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
     }
 
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
