@@ -183,32 +183,66 @@ struct GalleryScreen: View {
         }
     }
 
+    /// Filters and import, condensed into one menu button at the top right.
     private var filterBar: some View {
-        HStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Chip(title: "All", selected: filter == .all) { filter = .all }
-                    Chip(title: "Favourites", selected: filter == .favourites) { filter = .favourites }
-                    Chip(title: "RAW", selected: filter == .raw) { filter = .raw }
-                    ForEach(rollsWithPhotos) { roll in
-                        Chip(title: roll.name, selected: filter == .roll(roll.id)) { filter = .roll(roll.id) }
-                    }
+        HStack {
+            Spacer(minLength: 0)
+            Menu {
+                Section("Show") {
+                    filterOption("All", .all)
+                    filterOption("Favourites", .favourites)
+                    filterOption("RAW", .raw)
+                    ForEach(rollsWithPhotos) { roll in filterOption(roll.name, .roll(roll.id)) }
                 }
-                .padding(.leading, 12)
+                Section {
+                    Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
+                    Button { showFileImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+                }
+            } label: {
+                menuLabel
             }
-            // Import lives here, small, so nothing covers the photographs.
-            importMenu {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(Theme.frost))
-                    .contentShape(Circle())
-            }
-            .accessibilityLabel("Import")
-            .padding(.trailing, 12)
+            .accessibilityLabel(filter == .all ? "Library menu" : "Library menu, showing \(filterName)")
+            .accessibilityHint("Filters and import.")
+            .accessibilityIdentifier("libraryMenu")
         }
+        .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+
+    /// A round button; while a filter is on it carries the filter's name so you know the grid is filtered.
+    @ViewBuilder private var menuLabel: some View {
+        let dots = Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
+        if filter == .all {
+            dots.foregroundStyle(Theme.text)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Theme.frost))
+                .contentShape(Circle())
+        } else {
+            HStack(spacing: 8) {
+                Text(filterName).font(Theme.body(15, weight: .semibold)).lineLimit(1)
+                dots
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.leading, 16).padding(.trailing, 12)
+            .frame(height: 44)
+            .background(Capsule().fill(Theme.frost))
+            .contentShape(Capsule())
+        }
+    }
+
+    private var filterName: String {
+        switch filter {
+        case .all: return "All"
+        case .favourites: return "Favourites"
+        case .raw: return "RAW"
+        case .roll(let id): return rolls.first(where: { $0.id == id })?.name ?? "Roll"
+        }
+    }
+
+    private func filterOption(_ title: String, _ value: GalleryFilter) -> some View {
+        Button { filter = value } label: {
+            if filter == value { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }
     }
 
     private func importMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
