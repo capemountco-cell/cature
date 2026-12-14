@@ -31,7 +31,7 @@ public struct NightCalibration: Equatable, Sendable {
         self.lightLuma = lightLuma; self.darkLuma = darkLuma
     }
 
-    public static let standard = NightCalibration(shadows: 0.35, shadowDensity: -0.5, contrast: -0.15, intensity: 0.85, brightness: 0)
+    public static let standard = NightCalibration(shadows: 0.25, shadowDensity: -0.2, contrast: 0, intensity: 0.7, brightness: 0)
 
     /// 0 for a normally lit frame, 1 for a very dark one.
     public func strength(meanLuma: Double) -> Double {
