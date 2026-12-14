@@ -85,6 +85,12 @@ public struct ExposureAdvice: Equatable, Sendable {
     public var biasDelta: Double
     public var message: String?
     public var suggestFusion: Bool
+
+    public init(biasDelta: Double, message: String?, suggestFusion: Bool) {
+        self.biasDelta = biasDelta
+        self.message = message
+        self.suggestFusion = suggestFusion
+    }
 }
 
 public enum SceneIntelligence {
