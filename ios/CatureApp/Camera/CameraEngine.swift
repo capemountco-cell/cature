@@ -50,6 +50,8 @@ final class CameraEngine: NSObject, ObservableObject {
     @Published private(set) var readout = ExposureReadout()
     @Published private(set) var isManualExposure = false
     @Published private(set) var isManualFocus = false
+    /// True while the lens is moving to find focus.
+    @Published private(set) var isFocusing = false
     @Published private(set) var isManualWhiteBalance = false
     @Published private(set) var isExposureLocked = false
     @Published private(set) var zoomFactor: CGFloat = 1
@@ -222,7 +224,7 @@ final class CameraEngine: NSObject, ObservableObject {
 
     private func startReadout() {
         readoutTimer?.invalidate()
-        readoutTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+        readoutTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self, let d = self.device else { return }
             var r = ExposureReadout()
             r.iso = Double(d.iso)
@@ -235,6 +237,8 @@ final class CameraEngine: NSObject, ObservableObject {
                 r.kelvin = Double(d.temperatureAndTintValues(for: gains).temperature)
             }
             if r != self.readout { self.readout = r }
+            let focusing = d.isAdjustingFocus
+            if focusing != self.isFocusing { self.isFocusing = focusing }
         }
     }
 

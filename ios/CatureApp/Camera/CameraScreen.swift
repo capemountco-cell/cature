@@ -10,6 +10,7 @@ struct CameraScreen: View {
     @EnvironmentObject private var backend: Backend
     @State private var showModes = false
     @State private var focusPoint: CGPoint?
+    @State private var focusSettled = true
     @State private var pinchStart: CGFloat?
 
     private var engine: CameraEngine { camera.engine }
@@ -64,6 +65,9 @@ struct CameraScreen: View {
             CaptureModeSheet().presentationDetents([.medium, .large]).presentationBackground(Theme.surface)
         }
         .onAppear { if settings.hasOnboarded && app.destination == nil { engine.start() } }
+        .onChange(of: engine.isFocusing) { _, focusing in
+            if !focusing, let point = focusPoint { focusDidSettle(at: point) }
+        }
         .onChange(of: app.destination) { _, destination in if destination != nil { showOptions = false; showDial = false } }
     }
 
@@ -297,7 +301,7 @@ struct CameraScreen: View {
                             .onEnded { _ in pinchStart = nil })
                     if settings.showGrid { GridOverlay().allowsHitTesting(false) }
                     if settings.showLevel { LevelOverlay().allowsHitTesting(false) }
-                    if let p = focusPoint { FocusReticle().position(p).allowsHitTesting(false) }
+                    if let p = focusPoint { FocusReticle(focusing: engine.isFocusing || !focusSettled).position(p).allowsHitTesting(false) }
                     if case .interrupted(let reason) = engine.status { statusMessage("pause.circle", reason) }
                 case .unauthorized:
                     VStack(spacing: 14) {
@@ -385,6 +389,14 @@ struct CameraScreen: View {
         .buttonStyle(.plain)
     }
 
+    /// Focus was found: close the ring with a tick, then clear it.
+    private func focusDidSettle(at location: CGPoint) {
+        guard focusPoint == location, !focusSettled else { return }
+        focusSettled = true
+        Haptics.tick()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if focusPoint == location { focusPoint = nil } }
+    }
+
     private func focus(at location: CGPoint, in size: CGSize) {
         // The frame is aspect-fitted inside the view; map the tap into the picture.
         let frame = camera.renderer.frameSize
@@ -395,7 +407,14 @@ struct CameraScreen: View {
         guard n.x >= 0, n.x <= 1, n.y >= 0, n.y <= 1 else { return }
         camera.focus(at: n)
         focusPoint = location
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if focusPoint == location { focusPoint = nil } }
+        focusSettled = false
+        // The lens takes a moment to start moving; after that the ring follows it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard focusPoint == location, !engine.isFocusing else { return }
+            focusDidSettle(at: location)
+        }
+        // Never leave the ring on screen if focus can't be found.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if focusPoint == location { focusPoint = nil } }
     }
 
 }
@@ -670,14 +689,30 @@ struct GridOverlay: View {
     }
 }
 
+/// A ring tied to the lens: wide and breathing while the camera hunts for focus,
+/// then it closes in and turns solid the moment focus is found.
 struct FocusReticle: View {
-    @State private var scale: CGFloat = 1.4
+    let focusing: Bool
+    @State private var appeared = false
+    @State private var breathe = false
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 4)
-            .stroke(Theme.amber, lineWidth: 1.5)
-            .frame(width: 70, height: 70)
-            .scaleEffect(scale)
-            .onAppear { withAnimation(.easeOut(duration: 0.2)) { scale = 1 } }
-            .accessibilityHidden(true)
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(focusing ? 0.75 : 1), lineWidth: focusing ? 1.5 : 2.5)
+                .frame(width: 76, height: 76)
+                .scaleEffect(!appeared ? 1.5 : (focusing ? (breathe ? 1.12 : 0.98) : 0.8))
+            Circle()
+                .fill(Color.white)
+                .frame(width: 5, height: 5)
+                .opacity(focusing ? 0 : 1)
+        }
+        .shadow(color: .black.opacity(0.45), radius: 3)
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: focusing)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.2)) { appeared = true }
+            withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) { breathe = true }
+        }
+        .accessibilityHidden(true)
     }
 }
