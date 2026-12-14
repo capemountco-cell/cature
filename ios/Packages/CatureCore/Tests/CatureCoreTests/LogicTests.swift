@@ -566,8 +566,14 @@ final class AnalysisTests: XCTestCase {
             XCTAssertGreaterThan(a, p, "adaptation must lift \(v)")
             XCTAssertGreaterThan(a, v * 0.6, "adaptation must keep \(v) out of black")
         }
-        // Light areas are left close to the film's own rendering.
+        // Lit areas get brighter, as finished night photographs are (public Night mode winners and
+        // HDR+ results sit around L* 67 at the 95th percentile, the film alone around 54), but stay
+        // well short of white.
         let mid = toRec2020 * Vec3(0.4)
-        XCTAssertEqual(RGBSpace.rec2020.luminanceWeights.dot(adapted.sample(mid)), RGBSpace.rec2020.luminanceWeights.dot(plain.sample(mid)), accuracy: 0.08)
+        let pm = RGBSpace.rec2020.luminanceWeights.dot(plain.sample(mid))
+        let am = RGBSpace.rec2020.luminanceWeights.dot(adapted.sample(mid))
+        XCTAssertGreaterThan(am, pm)
+        XCTAssertLessThan(am, pm * 1.6)
+        XCTAssertLessThan(am, 0.8)
     }
 }

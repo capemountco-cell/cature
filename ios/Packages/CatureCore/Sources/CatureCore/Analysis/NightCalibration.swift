@@ -40,7 +40,7 @@ public struct NightCalibration: Equatable, Sendable {
         self.lightEV = lightEV; self.darkEV = darkEV
     }
 
-    public static let standard = NightCalibration(shadows: 0.25, shadowDensity: -0.2, contrast: 0, intensity: 0.7, brightness: 0)
+    public static let standard = NightCalibration(shadows: 0.25, shadowDensity: -0.2, contrast: 0.2, intensity: 0.7, brightness: 0.6)
 
     /// 0 for a normally lit frame, 1 for a very dark one. `sceneEV` is nil when the camera's exposure isn't known.
     public func strength(meanLuma: Double, sceneEV: Double? = nil) -> Double {

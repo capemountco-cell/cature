@@ -46,8 +46,9 @@ uses the camera's scene light, which the photographs don't carry). Night 800T al
 the pixels pure black (input 8%) and added a blue cast; adapted, the night photos keep their
 shadows.
 
-Calibration chosen: shadows +0.25, toe -0.2 (shadowDensity), contrast 0, film strength 70%,
-scaled by how dark the scene is. Lifting harder (shadows +0.35, toe -0.5) brightened the dark
+First calibration: shadows +0.25, toe -0.2 (shadowDensity), contrast 0, film strength 70%,
+scaled by how dark the scene is. Revised after comparing with finished night photographs (see
+the last section): contrast +0.2, brightness +0.6. Lifting harder (shadows +0.35, toe -0.5) brightened the dark
 rooms to 1.8 times the input and doubled the noise, so it was rejected.
 
 ## RAW mode: public night bursts
@@ -101,3 +102,48 @@ picked Night 800T; 2 dusk scenes at EV 5-5.6 as general):
 - Grain adds about 3% to the shadow texture, so at night the noise is the sensor's, not the film's.
 - The remaining colour difference from Google is the film's own (Night 800T is a tungsten stock).
 - The darkest burst (black sky, EV 4) still goes to 29% pure black, the same as Google's picture.
+
+## Finished night photographs as the target
+
+    python3 -I finished_stats.py "name=glob" ...   # tone statistics of any set of pictures
+    python3 -I tone_sweep.py <work> <refs> [s,sd,c,b ...]
+
+The tone references are:
+- The six winners of Apple's 2020 Shot on iPhone Night mode challenge, from the Apple Newsroom
+  article "Apple reveals the best Night mode photos shot on iPhone" (March 2020). They were
+  analysed locally, and only the statistics below are kept. The pictures are the photographers'
+  and Apple's, and are never committed or bundled.
+- Google's HDR+ finished pictures of the same ten bursts.
+
+The two sets come from different makers and different scenes, yet agree closely:
+
+| | p5 | p25 | median | p75 | p95 | pure black |
+|---|---|---|---|---|---|---|
+| Apple Night mode winners (6) | 6.4 | 12.2 | 30.6 | 46.0 | 67.0 | 12% |
+| Google HDR+ finished (10) | 4.9 | 14.8 | 30.1 | 49.2 | 68.8 | 11% |
+| Silver auto look, EV-adapted, first calibration (10) | 9.0 | 16.9 | 26.6 | 39.8 | 59.9 | 5% |
+
+(CIELab lightness percentiles. The Apple pictures are web-sized, so noise isn't compared.)
+
+The first calibration lifted the black point, and its mid-tones and highlights stayed dim:
+the film's shoulder holds lit areas down. Finished night pictures keep a deep black and put
+their brightness higher up. `tone_sweep.py` scored 40 settings against Google's finished
+picture of each night burst (mean distance of the five percentiles), with shadow detail as a
+constraint. Each candidate was then checked on the dark rooms (LOL) and the street set:
+
+| shadows, toe, contrast, brightness | RAW distance | RAW detail | LOL crushed (input 36%) | LOL detail | LOL noise |
+|---|---|---|---|---|---|
+| +0.25, -0.2, 0, 0 (first) | 6.96 | 0.97 | 36% | 0.97 | 1.04 |
+| +0.25, -0.2, +0.4, +0.4 | 5.18 | 0.98 | 46% | 0.83 | 0.83 |
+| +0.25, -0.2, +0.4, +0.6 | 4.65 | 0.99 | 42% | 0.87 | 0.92 |
+| **+0.25, -0.2, +0.2, +0.6 (chosen)** | 4.84 | 1.00 | 34% | 0.99 | 1.15 |
+| +0.25, -0.2, +0.2, +0.8 | 4.78 | 1.02 | — | — | — |
+
+More contrast matches the finished black point better on RAW, but it crushes the dark rooms.
+The chosen setting:
+- On RAW, it raises the 95th percentile from 54 to 62 (night bursts only; finished pictures 67).
+- It keeps shadow detail on all three sets, and on LOL it leaves less pure black than the input.
+- It costs 15% more visible shadow noise on the processed sets.
+
+The rest of the highlight gap belongs to the film's shoulder, which defines the stock, so it
+was left alone.
