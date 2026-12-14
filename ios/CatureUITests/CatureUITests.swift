@@ -37,7 +37,11 @@ final class CatureUITests: XCTestCase {
     private func openOptions(_ app: XCUIApplication) {
         let menu = app.buttons["menuButton"]
         XCTAssertTrue(menu.waitForExistence(timeout: 30))
+        // The right-hand button opens the dial; its More button opens everything else.
         menu.tap()
+        let more = app.buttons["dial.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        more.tap()
     }
 
     func testLibraryOpensAndCloses() {

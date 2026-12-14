@@ -59,6 +59,8 @@ struct CornerDial: View {
     @EnvironmentObject private var camera: CameraModel
     @EnvironmentObject private var settings: AppSettings
     let onClose: () -> Void
+    /// Opens the rest of the options (look, tools, albums, rolls, settings).
+    var onMore: () -> Void = {}
 
     @State private var parameter: DialParameter = .exposure
     @State private var iso: Double = 100
@@ -171,8 +173,9 @@ struct CornerDial: View {
                 ForEach(Array(parameters.enumerated()), id: \.element.id) { index, item in
                     chip(item).offset(offset(angle: chipAngle(index), distance: radius - 58))
                 }
-                readout.offset(x: (leading ? 1 : -1) * 102, y: -70)
-                autoButton.offset(x: (leading ? 1 : -1) * 50, y: -132)
+                readout.offset(x: (leading ? 1 : -1) * 118, y: -66)
+                autoButton.offset(x: (leading ? 1 : -1) * 44, y: -136)
+                moreButton.offset(x: (leading ? 1 : -1) * 38, y: -76)
             }
             .frame(width: radius * 2, height: radius * 2)
             .contentShape(Circle())
@@ -266,7 +269,7 @@ struct CornerDial: View {
                 .multilineTextAlignment(leading ? .leading : .trailing)
                 .contentTransition(.numericText())
         }
-        .frame(width: 124, alignment: leading ? .leading : .trailing)
+        .frame(width: 104, alignment: leading ? .leading : .trailing)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
@@ -283,6 +286,20 @@ struct CornerDial: View {
         .buttonStyle(.plain)
         .accessibilityLabel(parameter == .exposure ? "Reset exposure" : "\(parameter.title) automatic")
         .accessibilityIdentifier("dial.auto")
+    }
+
+    private var moreButton: some View {
+        Button { Haptics.tap(); onMore() } label: {
+            Image(systemName: "square.grid.2x2")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .frame(width: Theme.minTouch, height: Theme.minTouch)
+                .background(Circle().fill(Theme.frost))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More options")
+        .accessibilityIdentifier("dial.more")
     }
 
     private func sweep(corner: CGPoint) -> some Gesture {

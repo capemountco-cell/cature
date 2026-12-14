@@ -55,7 +55,7 @@ struct CameraScreen: View {
                         onLibrary: { app.destination = .gallery },
                         onDial: { setDial(true) }, onSlide: { slide($0) })
             if showDial {
-                CornerDial { setDial(false) }
+                CornerDial(onClose: { setDial(false) }, onMore: { setOptions(true) })
                     .transition(.scale(scale: 0.2, anchor: settings.leftHanded ? .bottomLeading : .bottomTrailing).combined(with: .opacity))
             }
         }
@@ -511,7 +511,7 @@ struct CaptureBand: View {
     }
 
     private var menuButton: some View {
-        Button { onOptions(!optionsOpen) } label: {
+        Button { if optionsOpen { onOptions(false) } else { onDial() } } label: {
             Image(systemName: optionsOpen ? "chevron.down" : "chevron.up")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(optionsOpen ? Color.black : Color.white)
@@ -523,13 +523,7 @@ struct CaptureBand: View {
                 .environment(\.colorScheme, .dark)
         }
         .buttonStyle(LiquidPressStyle(scale: 0.92))
-        // The dial still lives in this corner: swipe up from the button instead of tapping it.
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24).onEnded { value in
-                if value.translation.height < -30, abs(value.translation.height) > abs(value.translation.width) { onDial() }
-            }
-        )
-        .accessibilityLabel(optionsOpen ? "Close menu" : "Menu")
+        .accessibilityLabel(optionsOpen ? "Close options" : "Controls")
         .accessibilityIdentifier("menuButton")
     }
 
