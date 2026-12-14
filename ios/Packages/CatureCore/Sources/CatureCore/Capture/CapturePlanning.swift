@@ -24,10 +24,10 @@ public enum CaptureMode: String, Codable, Sendable, CaseIterable {
 
     public var explanation: String {
         switch self {
-        case .naturalRAW: return "One frame of Bayer sensor data. No Deep Fusion, no Smart HDR. Developed entirely by Cature."
-        case .cinematicFusion: return "A bracket of RAW frames aligned and merged by Cature for cleaner shadows and open highlights."
-        case .proRAW: return "Apple ProRAW developed by Cature. The file already contains Apple's multi-frame processing."
-        case .standard: return "A fast processed capture (HEIC). Apple's processing is baked in; Cature's look is applied on top."
+        case .naturalRAW: return "One frame of Bayer sensor data. No Deep Fusion, no Smart HDR. Developed entirely by Silver."
+        case .cinematicFusion: return "A bracket of RAW frames aligned and merged by Silver for cleaner shadows and open highlights."
+        case .proRAW: return "Apple ProRAW developed by Silver. The file already contains Apple's multi-frame processing."
+        case .standard: return "A fast processed capture (HEIC). Apple's processing is baked in; Silver's look is applied on top."
         }
     }
 }
@@ -51,10 +51,10 @@ public enum CaptureFormat: String, Codable, Sendable {
     /// Honest description of how much of the picture Apple's pipeline had already decided.
     public var provenance: String {
         switch self {
-        case .bayerRAW: return "Single-frame sensor RAW. Demosaiced by the system RAW decoder; colour, tone and texture by Cature."
-        case .bracketedRAW: return "Bracketed sensor RAW frames merged by Cature's fusion engine."
+        case .bayerRAW: return "Single-frame sensor RAW. Demosaiced by the system RAW decoder; colour, tone and texture by Silver."
+        case .bracketedRAW: return "Bracketed sensor RAW frames merged by Silver's fusion engine."
         case .proRAW: return "Apple ProRAW: linear DNG that already includes Apple's multi-frame fusion and noise reduction."
-        case .processedHEIC: return "Processed capture: Apple's tone mapping and sharpening are baked in before Cature's look."
+        case .processedHEIC: return "Processed capture: Apple's tone mapping and sharpening are baked in before Silver's look."
         case .imported: return "Imported file."
         }
     }

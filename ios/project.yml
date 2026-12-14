@@ -44,7 +44,7 @@ targets:
     info:
       path: CatureApp/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Cature
+        CFBundleDisplayName: Silver
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
@@ -58,10 +58,10 @@ targets:
         UIRequiredDeviceCapabilities:
           - arm64
         ITSAppUsesNonExemptEncryption: false
-        NSCameraUsageDescription: Cature uses the camera to take photographs.
-        NSPhotoLibraryAddUsageDescription: Cature saves the photographs you export to your photo library.
-        NSPhotoLibraryUsageDescription: Cature imports the photographs you choose so you can develop them with its film profiles.
-        NSLocationWhenInUseUsageDescription: Cature can tag photographs with where they were taken and work out sunrise for "share until sunrise". Location is optional.
+        NSCameraUsageDescription: Silver uses the camera to take photographs.
+        NSPhotoLibraryAddUsageDescription: Silver saves the photographs you export to your photo library.
+        NSPhotoLibraryUsageDescription: Silver imports the photographs you choose so you can develop them with its film profiles.
+        NSLocationWhenInUseUsageDescription: Silver can tag photographs with where they were taken and work out sunrise for "share until sunrise". Location is optional.
         SupabaseURL: $(SUPABASE_URL)
         SupabasePublishableKey: $(SUPABASE_PUBLISHABLE_KEY)
         CFBundleURLTypes:
@@ -69,13 +69,13 @@ targets:
             CFBundleURLSchemes:
               - cature
         CFBundleDocumentTypes:
-          - CFBundleTypeName: Cature Recipe
+          - CFBundleTypeName: Silver Recipe
             LSHandlerRank: Owner
             LSItemContentTypes:
               - com.cature.recipe
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.cature.recipe
-            UTTypeDescription: Cature Recipe
+            UTTypeDescription: Silver Recipe
             UTTypeConformsTo:
               - public.json
             UTTypeTagSpecification:

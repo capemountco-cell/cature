@@ -31,6 +31,6 @@ final class CatureUITests: XCTestCase {
         let looks = app.buttons["looksButton"]
         XCTAssertTrue(looks.waitForExistence(timeout: 30))
         looks.tap()
-        XCTAssertTrue(app.staticTexts["Cature Original"].waitForExistence(timeout: 10) || app.buttons["Films"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Silver Original"].waitForExistence(timeout: 10) || app.buttons["Films"].waitForExistence(timeout: 10))
     }
 }

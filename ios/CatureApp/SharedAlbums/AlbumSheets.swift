@@ -23,7 +23,7 @@ struct StartSessionSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Share to \(album?.title ?? "this album")").font(Theme.title(26)).foregroundStyle(Theme.text)
-                    Text("While sharing is on, every photograph you take in Cature is added to this album. Nothing taken before or after is uploaded, and your RAW originals never leave this device.")
+                    Text("While sharing is on, every photograph you take in Silver is added to this album. Nothing taken before or after is uploaded, and your RAW originals never leave this device.")
                         .font(Theme.body(14)).foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(SessionDuration.presets, id: \.self) { option in
@@ -134,7 +134,7 @@ struct InviteSheet: View {
                             .frame(maxWidth: 300)
                             .padding(.vertical, 6)
                             .accessibilityLabel("Invitation QR code for \(title)")
-                        Text("Friends scan this in Cature, or open the link. Works \(invitation.maxUses) time\(invitation.maxUses == 1 ? "" : "s").")
+                        Text("Friends scan this in Silver, or open the link. Works \(invitation.maxUses) time\(invitation.maxUses == 1 ? "" : "s").")
                             .font(Theme.body(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
                     } else {
                         options
@@ -149,7 +149,7 @@ struct InviteSheet: View {
         .task { await reload() }
         .sheet(isPresented: $sharing) {
             if let invitation {
-                ActivitySheet(items: ["Join \"\(title)\" on Cature: \(invitation.url)"])
+                ActivitySheet(items: ["Join \"\(title)\" on Silver: \(invitation.url)"])
             }
         }
         .presentationDetents([.large])

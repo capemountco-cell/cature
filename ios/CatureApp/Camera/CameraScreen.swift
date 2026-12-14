@@ -173,7 +173,7 @@ struct CameraScreen: View {
                     if case .interrupted(let reason) = engine.status { statusMessage("pause.circle", reason) }
                 case .unauthorized:
                     VStack(spacing: 14) {
-                        statusMessage("camera.fill", "Cature needs camera access to take photographs.")
+                        statusMessage("camera.fill", "Silver needs camera access to take photographs.")
                         Button("Open Settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                         }

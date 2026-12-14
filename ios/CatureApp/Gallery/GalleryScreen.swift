@@ -130,7 +130,7 @@ struct GalleryScreen: View {
         if photos.isEmpty {
             VStack(spacing: 0) {
                 EmptyState(systemName: "photo.on.rectangle.angled", title: "No photographs yet",
-                           message: "Take a picture, or import one from your photo library or Files to develop it with Cature's film profiles.")
+                           message: "Take a picture, or import one from your photo library or Files to develop it with Silver's film profiles.")
                 if importing { ProgressView().tint(Theme.champagne).padding(.bottom, 20) }
                 bottomBar
             }

@@ -50,7 +50,7 @@ struct RecipeDetailView: View {
                     }
                     .disabled(linkBusy)
                     if backend.isConfigured && backend.isSignedIn {
-                        Text("Signed in: the link is short and stays up to date. Whoever opens it needs to be signed in to Cature too. The QR code and the file work for anyone, offline.")
+                        Text("Signed in: the link is short and stays up to date. Whoever opens it needs to be signed in to Silver too. The QR code and the file work for anyone, offline.")
                             .font(Theme.body(12)).foregroundStyle(Theme.secondary)
                     }
                     if record == nil {
@@ -116,8 +116,8 @@ struct RecipeDetailView: View {
             Text(recipe.name).font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.text)
             if let url = shareURL ?? cloudURL {
                 QRCodeView(text: url.absoluteString).frame(width: 240, height: 240)
-                Text(shareURL == nil ? "Scan with Cature while signed in: Looks → Recipes → Scan QR."
-                                     : "Scan with Cature: Looks → Recipes → Scan QR.")
+                Text(shareURL == nil ? "Scan with Silver while signed in: Looks → Recipes → Scan QR."
+                                     : "Scan with Silver: Looks → Recipes → Scan QR.")
                     .font(Theme.body(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
             } else {
                 Text("This recipe is too large for a QR code. Share it as a file instead.")

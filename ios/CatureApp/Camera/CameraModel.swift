@@ -82,7 +82,7 @@ final class CameraModel: ObservableObject {
         autoSelector.reset()
         edits = EditParameters(); recipeName = nil
         settings.autoLook = true
-        toast = "Auto look is on. Cature picks the film for each scene."
+        toast = "Auto look is on. Silver picks the film for each scene."
     }
 
     /// Applies the film Cature picked for `kind`. Does not touch the user's own last choice.

@@ -66,7 +66,7 @@ struct ProfileStrip: View {
         .buttonStyle(.plain)
         .id("auto")
         .accessibilityIdentifier("autoLookButton")
-        .accessibilityLabel(on ? "Auto look is on. \(camera.scene.title) scene, using \(camera.profile.name)" : "Auto look. Let Cature choose the film")
+        .accessibilityLabel(on ? "Auto look is on. \(camera.scene.title) scene, using \(camera.profile.name)" : "Auto look. Let Silver choose the film")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 

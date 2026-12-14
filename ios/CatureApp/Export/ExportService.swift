@@ -15,7 +15,7 @@ enum ExportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .photosDenied: return "Cature isn't allowed to add to your photo library. Allow it in Settings > Privacy > Photos."
+        case .photosDenied: return "Silver isn't allowed to add to your photo library. Allow it in Settings > Privacy > Photos."
         case .missingOriginal: return "The original file for this photograph is missing."
         case .noRAWOriginal: return "This photograph has no RAW original to export."
         case .renderFailed(let m): return "The photograph couldn't be developed: \(m)"
@@ -185,11 +185,11 @@ enum ExportService {
         if let v = job.aperture, v > 0 { exif[kCGImagePropertyExifFNumber as String] = v }
         if let v = job.focalLength, v > 0 { exif[kCGImagePropertyExifFocalLength as String] = v }
         if let v = job.lensName, !v.isEmpty { exif[kCGImagePropertyExifLensModel as String] = v }
-        exif[kCGImagePropertyExifUserComment as String] = "Cature - \(job.profileName)"
+        exif[kCGImagePropertyExifUserComment as String] = "Silver - \(job.profileName)"
 
         var out: [String: Any] = [
             kCGImagePropertyExifDictionary as String: exif,
-            kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFSoftware as String: "Cature",
+            kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFSoftware as String: "Silver",
                                                         kCGImagePropertyTIFFDateTime as String: date],
         ]
         if includeLocation, let lat = job.latitude, let lon = job.longitude {

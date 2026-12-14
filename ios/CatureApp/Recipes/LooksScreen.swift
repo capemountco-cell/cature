@@ -62,7 +62,7 @@ struct LooksScreen: View {
     private func importText(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), url.scheme?.lowercased() == RecipeCodec.linkScheme, url.host?.lowercased() == RecipeCodec.linkHost else {
-            message = "That isn't a Cature recipe link."
+            message = "That isn't a Silver recipe link."
             return
         }
         if RecipeShareLink.code(from: url) != nil {
@@ -116,7 +116,7 @@ struct LooksScreen: View {
                         Text("Choose the look for me").font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.text)
                         Text(camera.isAutoLookActive
                              ? "\(camera.scene.title) scene: using \(camera.profile.name)."
-                             : "Cature reads the scene on this iPhone and picks the film. Nothing is uploaded.")
+                             : "Silver reads the scene on this iPhone and picks the film. Nothing is uploaded.")
                             .font(Theme.body(13)).foregroundStyle(Theme.secondary)
                     }
                 }
@@ -156,7 +156,7 @@ struct LooksScreen: View {
                     Text("Recipes you save in the editor or import from friends appear here.")
                         .font(Theme.body(13)).foregroundStyle(Theme.secondary).padding(.vertical, 6)
                 }
-                SectionHeader(title: "From Cature").padding(.top, 10)
+                SectionHeader(title: "From Silver").padding(.top, 10)
                 ForEach(RecipeLibrary.bundled) { recipe in
                     NavigationLink { RecipeDetailView(recipe: recipe, record: nil) } label: { RecipeRow(recipe: recipe) }
                         .buttonStyle(.plain)

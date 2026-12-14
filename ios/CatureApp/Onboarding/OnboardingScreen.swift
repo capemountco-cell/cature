@@ -6,9 +6,9 @@ struct OnboardingScreen: View {
     @State private var page = 0
 
     private let pages: [(icon: String, title: String, body: String)] = [
-        ("camera.aperture", "Cature", "A camera that records what the sensor saw, then develops it like film - with tone and colour you choose, not ones chosen for you."),
+        ("camera.aperture", "Silver", "A camera that records what the sensor saw, then develops it like film - with tone and colour you choose, not ones chosen for you."),
         ("square.stack.3d.down.right", "RAW first, and honest about it",
-         "Cature captures sensor RAW when your iPhone allows it and always tells you what was really recorded: RAW, a fused RAW bracket, ProRAW or a processed HEIC."),
+         "Silver captures sensor RAW when your iPhone allows it and always tells you what was really recorded: RAW, a fused RAW bracket, ProRAW or a processed HEIC."),
         ("lock.shield", "Yours, on your phone",
          "Photographs stay on this device. No account is needed. Sharing happens only in albums you join and only while you switch a sharing session on."),
     ]

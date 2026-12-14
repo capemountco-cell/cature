@@ -60,7 +60,7 @@ final class AppModel: ObservableObject {
 
     /// A short recipe link: the recipe is fetched from the server, then offered for import like any other.
     private func openSharedRecipe(code: String) {
-        guard backend.isConfigured else { toast = "This build of Cature can't open shared recipe links."; return }
+        guard backend.isConfigured else { toast = "This build of Silver can't open shared recipe links."; return }
         guard backend.isSignedIn else {
             toast = "Sign in (Settings → Account) to open this shared recipe link."
             return

@@ -17,8 +17,8 @@ struct SettingsScreen: View {
                     Card(padding: 6) {
                         toggle("Also save to the camera roll", $settings.saveToPhotosAutomatically,
                                note: settings.saveToPhotosAutomatically
-                                   ? "On: every photograph is kept in Cature and a developed copy is added to Photos."
-                                   : "Off: photographs live only inside Cature and skip the camera roll.")
+                                   ? "On: every photograph is kept in Silver and a developed copy is added to Photos."
+                                   : "Off: photographs live only inside Silver and skip the camera roll.")
                             .accessibilityIdentifier("cameraRollToggle")
                     }
 
@@ -42,8 +42,8 @@ struct SettingsScreen: View {
                             toggle("Highlight zebras", $settings.showZebras, note: "Stripes over areas about to clip.")
                             toggle("Focus peaking", $settings.showFocusPeaking)
                             toggle("Choose the look for me", $settings.autoLook,
-                                   note: "Cature reads the scene on this iPhone and picks the film. Nothing is uploaded. Choosing a film yourself turns this off.")
-                            toggle("Scene suggestions", $settings.sceneSuggestions, note: "When you choose films yourself, Cature offers a suggestion you can tap. Analysed on this device.")
+                                   note: "Silver reads the scene on this iPhone and picks the film. Nothing is uploaded. Choosing a film yourself turns this off.")
+                            toggle("Scene suggestions", $settings.sceneSuggestions, note: "When you choose films yourself, Silver offers a suggestion you can tap. Analysed on this device.")
                         }
                     }
 
@@ -62,7 +62,7 @@ struct SettingsScreen: View {
                                 settings.tagLocation = on
                                 if on { location.refresh() }
                             }), note: locationNote)
-                            NavigationLink { PrivacyView() } label: { linkRow("How Cature handles your photographs") }.buttonStyle(.plain)
+                            NavigationLink { PrivacyView() } label: { linkRow("How Silver handles your photographs") }.buttonStyle(.plain)
                         }
                     }
 
@@ -88,7 +88,7 @@ struct SettingsScreen: View {
                         VStack(spacing: 0) {
                             NavigationLink { StorageView() } label: { linkRow("Storage") }.buttonStyle(.plain)
                             NavigationLink { DiagnosticsView() } label: { linkRow("This iPhone's camera") }.buttonStyle(.plain)
-                            NavigationLink { AboutView() } label: { linkRow("About Cature") }.buttonStyle(.plain)
+                            NavigationLink { AboutView() } label: { linkRow("About Silver") }.buttonStyle(.plain)
                         }
                     }
                 }
@@ -99,7 +99,7 @@ struct SettingsScreen: View {
 
     private var locationNote: String {
         switch location.authorization {
-        case .denied, .restricted: return "Location access is off for Cature in iOS Settings, so nothing is recorded."
+        case .denied, .restricted: return "Location access is off for Silver in iOS Settings, so nothing is recorded."
         default: return "Stored only in your library. Removed from exports and shares unless you choose otherwise."
         }
     }
@@ -174,7 +174,7 @@ struct StorageView: View {
                     }.buttonStyle(SecondaryButtonStyle())
                     Button("Clear temporary exports") { darkroom.store.clearExports(); refresh(); message = "Temporary exports cleared." }
                         .buttonStyle(SecondaryButtonStyle())
-                    Button("Delete everything in Cature…") { typed = ""; confirmDeleteAll = true }
+                    Button("Delete everything in Silver…") { typed = ""; confirmDeleteAll = true }
                         .buttonStyle(SecondaryButtonStyle(color: Theme.danger))
                 }
                 .padding(16)
@@ -277,13 +277,13 @@ struct DiagnosticsView: View {
 
 struct PrivacyView: View {
     private let points: [(String, String)] = [
-        ("On your iPhone", "Photographs, originals, edits, rolls and recipes are stored only in Cature's private storage on this device."),
+        ("On your iPhone", "Photographs, originals, edits, rolls and recipes are stored only in Silver's private storage on this device."),
         ("No account needed", "You can use the camera, the editor and export without ever signing in."),
         ("Sharing is explicit", "A photograph is uploaded only to an album you belong to, and only while you have switched a sharing session on or when you add it yourself."),
         ("Originals stay private", "Shared albums receive a developed JPEG. RAW originals are never uploaded to them."),
         ("Location is optional", "It is recorded only if you turn it on, and is removed from exports and shares unless you choose to include it."),
-        ("No tracking", "Cature contains no advertising, analytics or tracking code. Scene suggestions are computed on this device."),
-        ("No generated pixels", "Cature never uses generative AI to add, remove or invent image content."),
+        ("No tracking", "Silver contains no advertising, analytics or tracking code. Scene suggestions are computed on this device."),
+        ("No generated pixels", "Silver never uses generative AI to add, remove or invent image content."),
     ]
 
     var body: some View {
@@ -321,10 +321,10 @@ struct AboutView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Image(systemName: "camera.aperture").font(.system(size: 44, weight: .ultraLight)).foregroundStyle(Theme.champagne)
-                    Text("Cature").font(Theme.title(28)).foregroundStyle(Theme.text)
+                    Text("Silver").font(Theme.title(28)).foregroundStyle(Theme.text)
                     Text("Version \(version) · rendering engine \(RenderEngine.version)").font(Theme.mono(12)).foregroundStyle(Theme.secondary)
                     Card {
-                        Text("Film profiles in Cature are original looks. Where a description mentions a film stock or a process, it names an inspiration only: Cature is not affiliated with, endorsed by, or a measured emulation of any film manufacturer's product.")
+                        Text("Film profiles in Silver are original looks. Where a description mentions a film stock or a process, it names an inspiration only: Silver is not affiliated with, endorsed by, or a measured emulation of any film manufacturer's product.")
                             .font(Theme.body(13)).foregroundStyle(Theme.secondary)
                     }
                     SectionHeader(title: "Open-source software").padding(.top, 6)

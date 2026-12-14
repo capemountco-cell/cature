@@ -8,7 +8,7 @@ public enum ProfileFamily: String, Codable, Sendable, CaseIterable {
         case .colorNegative: return "Colour Negative"
         case .cinema: return "Cinema"
         case .monochrome: return "Black & White"
-        case .cature: return "Cature"
+        case .cature: return "Silver"
         case .custom: return "Custom"
         }
     }
@@ -178,7 +178,7 @@ public struct FilmProfile: Codable, Equatable, Identifiable, Sendable {
 
     /// The reference rendering every profile is blended against when its intensity is below 100%.
     public static let neutral = FilmProfile(id: "cature.neutral", name: "Neutral", family: .cature,
-                                            summary: "Cature's uncoloured base rendering.", perChannelMix: 0.5)
+                                            summary: "Silver's uncoloured base rendering.", perChannelMix: 0.5)
 
     public func band(_ b: HueBand) -> BandAdjustment { b.rawValue < bands.count ? bands[b.rawValue] : .zero }
 

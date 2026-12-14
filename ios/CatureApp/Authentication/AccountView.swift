@@ -25,7 +25,7 @@ struct AccountView: View {
             Theme.background.ignoresSafeArea()
             if !backend.isConfigured {
                 EmptyState(systemName: "icloud.slash", title: "Sharing unavailable",
-                           message: "This build of Cature has no sharing server configured. Everything else works on this device.")
+                           message: "This build of Silver has no sharing server configured. Everything else works on this device.")
             } else if backend.isSignedIn {
                 signedIn
             } else {
@@ -72,7 +72,7 @@ struct AccountView: View {
             }
             .environmentObject(backend)
         }
-        .confirmationDialog("Sign out of Cature on this device?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+        .confirmationDialog("Sign out of Silver on this device?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await backend.signOut() } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -102,7 +102,7 @@ struct AccountView: View {
                         Spacer(minLength: 0)
                     }
                     HStack(spacing: 10) {
-                        Button("Cature library") { showLibraryPicker = true }
+                        Button("Silver library") { showLibraryPicker = true }
                             .buttonStyle(SharePillStyle(kind: .secondary, height: 52))
                         Button("Camera roll") { showPhotosPicker = true }
                             .buttonStyle(SharePillStyle(kind: .secondary, height: 52))
@@ -219,7 +219,7 @@ private struct DeleteAccountSheet: View {
                 let identityDeleted = try await backend.deleteAccount()
                 onDeleted(identityDeleted
                     ? "Your account and sign-in were deleted."
-                    : "Your Cature data was deleted. Your sign-in was kept because it existed before Cature and may be used by another app.")
+                    : "Your Silver data was deleted. Your sign-in was kept because it existed before Silver and may be used by another app.")
                 dismiss()
             } catch let e {
                 error = BackendErrorText.describe(e)

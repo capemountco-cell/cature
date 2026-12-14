@@ -118,7 +118,7 @@ final class LibraryTests: XCTestCase {
 
     func testCameraRollIsOptIn() {
         let defaults = UserDefaults(suiteName: "cature.tests.\(UUID().uuidString)")!
-        XCTAssertFalse(AppSettings(defaults: defaults).saveToPhotosAutomatically, "Photographs must stay inside Cature unless the user opts in")
+        XCTAssertFalse(AppSettings(defaults: defaults).saveToPhotosAutomatically, "Photographs must stay inside Silver unless the user opts in")
     }
 
     func testVolumeButtonShutterSettingPersists() {

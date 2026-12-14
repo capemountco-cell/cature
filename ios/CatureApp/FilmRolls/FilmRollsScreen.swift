@@ -257,7 +257,7 @@ struct NewRollSheet: View {
                             .accessibilityAddTraits(policyIndex == index ? .isSelected : [])
                         }
                     }
-                    Text("Until a frame is developed it is hidden everywhere in Cature and is not shared.")
+                    Text("Until a frame is developed it is hidden everywhere in Silver and is not shared.")
                         .font(Theme.body(12)).foregroundStyle(Theme.secondary)
 
                     Button("Load roll") { create() }

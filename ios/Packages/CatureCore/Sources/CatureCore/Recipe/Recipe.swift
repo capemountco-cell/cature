@@ -45,10 +45,10 @@ public enum RecipeError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .tooLarge: return "This recipe file is too large to be a Cature recipe."
-        case .malformed: return "This file isn't a valid Cature recipe."
-        case .unsupportedSchema(let v): return "This recipe uses format version \(v), which needs a newer version of Cature."
-        case .unsupportedEngine(let v): return "This recipe was made for rendering engine \(v), which needs a newer version of Cature."
+        case .tooLarge: return "This recipe file is too large to be a Silver recipe."
+        case .malformed: return "This file isn't a valid Silver recipe."
+        case .unsupportedSchema(let v): return "This recipe uses format version \(v), which needs a newer version of Silver."
+        case .unsupportedEngine(let v): return "This recipe was made for rendering engine \(v), which needs a newer version of Silver."
         case .unknownProfile(let id): return "This recipe is based on a film profile (\(id)) that isn't installed."
         case .invalidLink: return "This recipe link is incomplete or damaged."
         }

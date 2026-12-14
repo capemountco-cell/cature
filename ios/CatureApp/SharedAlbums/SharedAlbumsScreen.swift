@@ -89,7 +89,7 @@ struct SharedAlbumsScreen: View {
         if !backend.isConfigured {
             VStack(spacing: 0) {
                 EmptyState(systemName: "icloud.slash", title: "Sharing unavailable",
-                           message: "This build of Cature has no sharing server configured. The camera, editor and your library work as usual.")
+                           message: "This build of Silver has no sharing server configured. The camera, editor and your library work as usual.")
                 BottomActions { closeButton }
             }
         } else if !backend.isSignedIn {
@@ -306,7 +306,7 @@ struct JoinAlbumSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Join an album").font(Theme.title(26)).foregroundStyle(Theme.text)
-                    Text("Point the camera at a friend's Cature QR code, or paste the invitation link they sent you.")
+                    Text("Point the camera at a friend's Silver QR code, or paste the invitation link they sent you.")
                         .font(Theme.body(15)).foregroundStyle(Theme.secondary)
                     QRScannerView { scanned in accept(scanned, fromScanner: true) }
                         .aspectRatio(1, contentMode: .fit)
@@ -336,7 +336,7 @@ struct JoinAlbumSheet: View {
 
     private func accept(_ input: String, fromScanner: Bool) {
         guard let token = InviteLink.token(fromUserInput: input) else {
-            error = fromScanner ? "That QR code isn't a Cature invitation." : "That doesn't look like a Cature invitation link."
+            error = fromScanner ? "That QR code isn't a Silver invitation." : "That doesn't look like a Silver invitation link."
             return
         }
         dismiss()

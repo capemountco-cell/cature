@@ -216,7 +216,7 @@ enum BackendError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notConfigured: return "Sharing isn't set up in this build of Cature."
+        case .notConfigured: return "Sharing isn't set up in this build of Silver."
         case .notSignedIn: return "Sign in to use shared albums."
         case .offline: return "You're offline. Try again when you're connected."
         case .invalidInvitation: return "That invitation isn't valid any more. Ask for a new one."

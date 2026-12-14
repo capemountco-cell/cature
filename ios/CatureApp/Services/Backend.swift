@@ -433,7 +433,7 @@ final class Backend: ObservableObject {
         switch duration {
         case .untilSunrise:
             guard let location = await LocationProvider.shared.current() else {
-                throw BackendError.message("Cature needs your location once to work out when the sun rises. Allow location access, or choose another duration.")
+                throw BackendError.message("Silver needs your location once to work out when the sun rises. Allow location access, or choose another duration.")
             }
             guard let sunrise = SunCalculator.nextSunrise(after: Date(), latitude: location.coordinate.latitude, longitude: location.coordinate.longitude) else {
                 throw BackendError.message("There's no sunrise where you are right now. Choose another duration.")

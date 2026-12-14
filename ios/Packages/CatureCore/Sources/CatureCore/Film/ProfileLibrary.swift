@@ -45,7 +45,7 @@ public enum ProfileLibrary {
     // MARK: Cature originals
 
     static let cature: [FilmProfile] = [
-        make("cature.original", "Cature Original", .cature, "The house look: gentle contrast, dense colour, long highlight roll-off.",
+        make("cature.original", "Silver Original", .cature, "The house look: gentle contrast, dense colour, long highlight roll-off.",
              c: 1.22, sh: 1.25, toe: 0.4, pcm: 0.65, xt: [0.03, 0, 0.02, 0.02, 0, 0.04], sat: 1.02, den: 0.12, hd: 0.6,
              bands: [.orange: (-2, -0.04, 0.02), .green: (6, -0.12, -0.03), .blue: (-4, -0.05, -0.04)],
              st: (-0.002, -0.004), ht: (0.002, 0.006), warm: 6, grain: (0.028, 1.5, 0.45, 0.5), hal: (0.12, 0.010, 1.2), vig: 0.08),
