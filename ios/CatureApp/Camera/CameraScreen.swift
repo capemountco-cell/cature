@@ -57,6 +57,8 @@ struct CameraScreen: View {
         VStack(spacing: 14) {
             if camera.showManual { ManualControlsPanel() }
             lookRow
+            // Quick film switching without leaving the camera; the strip scrolls sideways.
+            ProfileStrip()
             toolsRow
             navRow
         }

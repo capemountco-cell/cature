@@ -26,7 +26,7 @@ struct ProfileStrip: View {
                             .id(p.id)
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 2)
             }
             .frame(height: 52)
             .opacity(camera.isLookLocked ? 0.45 : 1)
@@ -61,7 +61,7 @@ struct ProfileStrip: View {
             }
             .padding(.horizontal, 14)
             .frame(minWidth: 96, minHeight: Theme.minTouch)
-            .background(Capsule().fill(on ? Theme.amber : Theme.surface))
+            .background(Capsule().fill(on ? Color.white : Theme.frost))
         }
         .buttonStyle(.plain)
         .id("auto")
@@ -82,7 +82,7 @@ struct ProfileStrip: View {
             }
             .padding(.horizontal, 12)
             .frame(minWidth: 72, minHeight: Theme.minTouch)
-            .background(Capsule().fill(selected ? Theme.champagne : Theme.surface))
+            .background(Capsule().fill(selected ? Color.white : Theme.frost))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(subtitle.lowercased())")
