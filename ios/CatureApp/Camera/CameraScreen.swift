@@ -342,10 +342,8 @@ struct CaptureBand: View {
 
     private var libraryButton: some View {
         Button { Haptics.tap(); onLibrary() } label: {
+            // The photograph fills the whole button, edge to edge, with no ring around it.
             LastPhotoButton()
-                .padding(4)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.22)))
                 .environment(\.colorScheme, .dark)
         }
         .buttonStyle(LiquidPressStyle(scale: 0.92))
@@ -443,7 +441,7 @@ struct LastPhotoButton: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(Theme.frost)
+            Circle().fill(.ultraThinMaterial)
             Image(systemName: "photo.on.rectangle")
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(Color.white)
@@ -452,14 +450,16 @@ struct LastPhotoButton: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 52, height: 52)
+                    .frame(width: 60, height: 60)
                     .clipShape(Circle())
                     .id(shownKey)
                     .transition(.opacity)
             }
         }
-        .frame(width: 52, height: 52)
+        .frame(width: 60, height: 60)
         .clipShape(Circle())
+        // A ring only while there is no photograph, so the empty button still reads as a button.
+        .overlay(Circle().strokeBorder(Color.white.opacity(image == nil ? 0.22 : 0)))
         .task(id: "\(darkroom.renderTick)-\(camera.lastPhotoID?.uuidString ?? "")") { load() }
     }
 
