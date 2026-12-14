@@ -478,4 +478,17 @@ final class AnalysisTests: XCTestCase {
         XCTAssertEqual(NightSight.frameBlend(level: 0), 0)
         XCTAssertGreaterThan(NightSight.frameBlend(level: 1), NightSight.frameBlend(level: 2))
     }
+
+    // MARK: Invitation PIN
+
+    func testInvitePINCleansAndValidates() {
+        XCTAssertEqual(InvitePIN.clean("482 915"), "482915")
+        XCTAssertEqual(InvitePIN.clean("12-34-56-78"), "123456")
+        XCTAssertEqual(InvitePIN.clean("١٢٣٤٥٦"), "", "only ASCII digits count")
+        XCTAssertTrue(InvitePIN.isValid("000000"))
+        XCTAssertFalse(InvitePIN.isValid("12345"))
+        XCTAssertFalse(InvitePIN.isValid("12345a"))
+        XCTAssertEqual(InvitePIN.display("482915"), "482 915")
+        XCTAssertEqual(InvitePIN.display("48"), "48")
+    }
 }

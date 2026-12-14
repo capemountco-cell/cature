@@ -8,3 +8,7 @@ verify_jwt = true
 
 [functions.cature-account]
 verify_jwt = true
+
+[functions.cature-device]
+# Called before there is a session: it validates its own input and only ever creates a device identity.
+verify_jwt = false

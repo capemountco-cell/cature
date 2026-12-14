@@ -1,7 +1,9 @@
 // cature-invite: create, redeem, revoke and list invitations to a shared film roll.
 //
 // Tokens are 32 random bytes (base64url, 43 characters). Only their SHA-256 hash is stored, so a
-// database leak cannot be turned into working invitations. All privileged work happens here with the
+// database leak cannot be turned into working invitations. Each new invitation also has a 6-digit PIN
+// that is shown beside the QR code and never put in the link: a forwarded link or a photo of the code
+// is useless without it. Five wrong PINs revoke the invitation. All privileged work happens here with the
 // service role; the caller is always identified from their own JWT first.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -13,6 +15,17 @@ const cors = {
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const PIN = /^[0-9]{6}$/;
+const MAX_PIN_FAILURES = 5;
+
+/// Six digits, uniformly distributed (rejection sampling avoids modulo bias).
+function newPin(): string {
+  const limit = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
+  while (true) {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0];
+    if (n < limit) return String(n % 1_000_000).padStart(6, "0");
+  }
+}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
@@ -76,19 +89,38 @@ Deno.serve(async (req: Request) => {
       if ((count ?? 0) >= 20) return json(429, { error: "too_many_active_invitations" });
 
       const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const tokenHash = await sha256Hex(token);
+      const pin = newPin();
       const expiresAt = new Date(Date.now() + hours * 3600_000).toISOString();
       const { data, error } = await admin.from("cature_album_invitations")
-        .insert({ album_id: album.id, created_by: user.id, token_hash: await sha256Hex(token), expires_at: expiresAt, max_uses: maxUses })
+        .insert({ album_id: album.id, created_by: user.id, token_hash: tokenHash, pin_hash: await sha256Hex(`${tokenHash}:${pin}`),
+                  expires_at: expiresAt, max_uses: maxUses })
         .select("id").single();
       if (error || !data) return json(500, { error: "could_not_create_invitation" });
-      return json(200, { token, invite_id: data.id, expires_at: expiresAt, max_uses: maxUses, url: `cature://join?t=${token}` });
+      return json(200, { token, pin, invite_id: data.id, expires_at: expiresAt, max_uses: maxUses, url: `cature://join?t=${token}` });
     }
 
     case "redeem": {
       // Every failure - malformed, unknown, expired, revoked, used up, removed member - gets the same answer.
       const invalid = () => json(404, { error: "invalid_invitation" });
       if (typeof body.token !== "string" || !TOKEN.test(body.token)) return invalid();
-      const { data, error } = await admin.rpc("cature_redeem_invitation", { p_token_hash: await sha256Hex(body.token), p_user: user.id });
+      const tokenHash = await sha256Hex(body.token);
+      const { data: invite } = await admin.from("cature_album_invitations")
+        .select("id, pin_hash, pin_failures, revoked_at, expires_at").eq("token_hash", tokenHash).maybeSingle();
+      if (!invite || invite.revoked_at || new Date(invite.expires_at) <= new Date()) return invalid();
+      if (invite.pin_hash) {
+        const pin = typeof body.pin === "string" ? body.pin : "";
+        if (!PIN.test(pin)) return json(400, { error: "pin_required" });
+        if ((await sha256Hex(`${tokenHash}:${pin}`)) !== invite.pin_hash) {
+          const failures = (invite.pin_failures ?? 0) + 1;
+          const patch: Record<string, unknown> = { pin_failures: failures };
+          if (failures >= MAX_PIN_FAILURES) patch.revoked_at = new Date().toISOString();
+          await admin.from("cature_album_invitations").update(patch).eq("id", invite.id);
+          if (failures >= MAX_PIN_FAILURES) return invalid();
+          return json(403, { error: "wrong_pin", attempts_left: MAX_PIN_FAILURES - failures });
+        }
+      }
+      const { data, error } = await admin.rpc("cature_redeem_invitation", { p_token_hash: tokenHash, p_user: user.id });
       if (error) return json(500, { error: "could_not_redeem" });
       const row = Array.isArray(data) ? data[0] : data;
       if (!row?.album_id) return invalid();

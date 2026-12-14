@@ -87,8 +87,8 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Card {
                     VStack(alignment: .leading, spacing: 6) {
-                        SectionHeader(title: "Signed in as")
-                        Text(backend.userEmail ?? "Your account")
+                        SectionHeader(title: backend.isDeviceAccount ? "Sharing as" : "Signed in as")
+                        Text(backend.isDeviceAccount ? "\(backend.displayName.isEmpty ? "You" : backend.displayName) on this iPhone" : (backend.userEmail ?? "Your account"))
                             .font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.text)
                         Text("An account is only used for shared albums. Your library, originals and edits stay on this device.")
                             .font(Theme.body(13)).foregroundStyle(Theme.secondary)

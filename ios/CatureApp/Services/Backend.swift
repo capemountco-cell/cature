@@ -194,6 +194,25 @@ final class Backend: ObservableObject {
     /// It is only applied when the address has no account yet.
     private static let newAccountMetadata: [String: AnyJSON] = ["created_in": .string("cature")]
 
+    /// Starts shared albums on this iPhone without an email address: registers the device's private
+    /// identity (see `DeviceIdentity`) once, signs in with it, and saves the name friends will see.
+    func startSharing(name: String) async throws {
+        let c = try requireClient()
+        let identity = try DeviceIdentity.loadOrCreate()
+        struct Body: Encodable { let device_id: String; let secret: String }
+        do {
+            _ = try await c.functions.invoke("cature-device", options: FunctionInvokeOptions(
+                body: Body(device_id: identity.id.uuidString.lowercased(), secret: identity.secret))) { data, _ in data }
+        } catch let FunctionsError.httpError(code, _) where code == 404 {
+            throw BackendError.message("Sharing without email isn't switched on for this server yet.")
+        }
+        _ = try await c.auth.signIn(email: identity.email, password: identity.secret)
+        try await ensureProfile(name: name)
+    }
+
+    /// True when the signed-in account is this iPhone's own identity rather than an email account.
+    var isDeviceAccount: Bool { DeviceIdentity.isDeviceAddress(userEmail) }
+
     /// Emails a 6-digit sign-in code (creates the account if it doesn't exist).
     func sendCode(email: String) async throws {
         try await requireClient().auth.signInWithOTP(email: email, shouldCreateUser: true, data: Backend.newAccountMetadata)
@@ -228,6 +247,7 @@ final class Backend: ObservableObject {
         struct Reply: Decodable { let auth_user_deleted: Bool? }
         let data = try await invoke("cature-account", body: Body())
         let identityDeleted = (try? JSONDecoder().decode(Reply.self, from: data))?.auth_user_deleted ?? false
+        if identityDeleted && isDeviceAccount { DeviceIdentity.remove() }
         uploader.removeAll()
         for job in allJobs() { darkroom.context.delete(job) }
         try? darkroom.context.save()
@@ -407,19 +427,26 @@ final class Backend: ObservableObject {
         _ = try await invoke("cature-invite", body: Body(invite_id: BackendCoding.id(id)))
     }
 
-    /// Joins the album an invitation points to. The token is checked locally before it is sent.
-    func redeemInvite(token: String) async throws -> (albumID: UUID, title: String) {
+    /// Joins the album an invitation points to, with the 6-digit PIN shown beside its QR code.
+    /// The token and PIN are checked locally before they are sent.
+    func redeemInvite(token: String, pin: String) async throws -> (albumID: UUID, title: String) {
         _ = try requireUser()
         guard InviteLink.isValid(token: token) else { throw BackendError.invalidInvitation }
-        struct Body: Encodable { let action = "redeem"; let token: String }
+        guard InvitePIN.isValid(pin) else { throw BackendError.wrongPIN(attemptsLeft: nil) }
+        struct Body: Encodable { let action = "redeem"; let token: String; let pin: String }
         struct Reply: Decodable { let album_id: UUID; let title: String }
+        struct Refusal: Decodable { let error: String; let attempts_left: Int? }
         do {
-            let data = try await invoke("cature-invite", body: Body(token: token))
+            let data = try await invoke("cature-invite", body: Body(token: token, pin: pin))
             let reply = try BackendCoding.decoder.decode(Reply.self, from: data)
             await refreshAlbums()
             return (reply.album_id, reply.title)
-        } catch let FunctionsError.httpError(code, _) where code == 404 {
-            throw BackendError.invalidInvitation
+        } catch let FunctionsError.httpError(code, data) where code == 404 || code == 403 || code == 400 {
+            let refusal = try? JSONDecoder().decode(Refusal.self, from: data)
+            switch refusal?.error {
+            case "wrong_pin", "pin_required": throw BackendError.wrongPIN(attemptsLeft: refusal?.attempts_left)
+            default: throw BackendError.invalidInvitation
+            }
         }
     }
 

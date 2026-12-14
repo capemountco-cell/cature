@@ -162,9 +162,11 @@ struct CreatedInvitation: Decodable, Equatable, Identifiable {
     var expiresAt: Date
     var maxUses: Int
     var url: String
+    /// Shown beside the QR code and never put in the link. Nil only from servers older than PINs.
+    var pin: String?
 
     enum CodingKeys: String, CodingKey {
-        case token, url
+        case token, url, pin
         case inviteID = "invite_id"
         case expiresAt = "expires_at"
         case maxUses = "max_uses"
@@ -212,6 +214,7 @@ enum BackendError: LocalizedError, Equatable {
     case notSignedIn
     case offline
     case invalidInvitation
+    case wrongPIN(attemptsLeft: Int?)
     case message(String)
 
     var errorDescription: String? {
@@ -220,6 +223,10 @@ enum BackendError: LocalizedError, Equatable {
         case .notSignedIn: return "Sign in to use shared albums."
         case .offline: return "You're offline. Try again when you're connected."
         case .invalidInvitation: return "That invitation isn't valid any more. Ask for a new one."
+        case .wrongPIN(let left):
+            guard let left else { return "That PIN isn't right. It's the 6 digits shown under the QR code." }
+            return left == 1 ? "That PIN isn't right. One try left before this invitation is cancelled."
+                             : "That PIN isn't right. \(left) tries left."
         case .message(let m): return m
         }
     }

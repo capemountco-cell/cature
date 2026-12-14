@@ -70,6 +70,7 @@ struct ShareField: View {
     var keyboard: UIKeyboardType = .default
     var contentType: UITextContentType?
     var secure = false
+    var capitalization: TextInputAutocapitalization = .never
 
     var body: some View {
         Group {
@@ -81,7 +82,7 @@ struct ShareField: View {
             }
         }
         .textContentType(contentType)
-        .textInputAutocapitalization(.never)
+        .textInputAutocapitalization(capitalization)
         .autocorrectionDisabled()
         .font(Theme.body(17))
         .foregroundStyle(Theme.text)

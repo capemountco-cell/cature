@@ -119,6 +119,26 @@ public enum SessionRules {
 
 // MARK: - Invitations
 
+/// The 6-digit PIN that goes with an invitation's QR code. It is never part of the link.
+public enum InvitePIN {
+    public static let length = 6
+
+    /// Keeps only digits, at most six, so pasted or dictated input ("482 915") still works.
+    public static func clean(_ s: String) -> String {
+        String(s.filter { $0.isASCII && $0.isNumber }.prefix(length))
+    }
+
+    public static func isValid(_ s: String) -> Bool {
+        s.count == length && s.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    /// "482915" → "482 915", easier to read aloud.
+    public static func display(_ s: String) -> String {
+        guard isValid(s) else { return s }
+        return String(s.prefix(3)) + " " + String(s.suffix(3))
+    }
+}
+
 public enum InviteLink {
     public static let scheme = "cature"
     public static let host = "join"

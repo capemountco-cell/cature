@@ -84,7 +84,7 @@ struct SettingsScreen: View {
                     SectionHeader(title: "Account and sharing").padding(.top, 6)
                     Card(padding: 6) {
                         NavigationLink { AccountView() } label: {
-                            linkRow(backend.isSignedIn ? (backend.userEmail ?? "Signed in") : "Sign in for shared albums", detail: backend.isSignedIn ? "Account" : "Optional")
+                            linkRow(backend.isSignedIn ? (backend.isDeviceAccount ? "Shared albums on this iPhone" : (backend.userEmail ?? "Signed in")) : "Shared albums", detail: backend.isSignedIn ? "Account" : "Optional")
                         }.buttonStyle(.plain)
                     }
 

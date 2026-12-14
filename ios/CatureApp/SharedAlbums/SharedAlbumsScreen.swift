@@ -10,8 +10,7 @@ struct SharedAlbumsScreen: View {
     @State private var path: [UUID] = []
     @State private var showCreate = false
     @State private var showJoin = false
-    @State private var joinToken: String?
-    @State private var joining = false
+    @State private var joinPrefill: String?
     @State private var toast: String?
 
     var body: some View {
@@ -41,14 +40,12 @@ struct SharedAlbumsScreen: View {
                 .environmentObject(backend)
         }
         .sheet(isPresented: $showJoin) {
-            JoinAlbumSheet { token in joinToken = token }
-                .environmentObject(backend)
-        }
-        .alert("Join this shared album?", isPresented: Binding(get: { joinToken != nil && backend.isSignedIn }, set: { if !$0 { joinToken = nil } })) {
-            Button("Join") { if let t = joinToken { redeem(t) } }
-            Button("Not now", role: .cancel) { joinToken = nil }
-        } message: {
-            Text("You'll see the photographs people add to it, and they'll see your name and what you choose to share.")
+            JoinAlbumSheet(initialToken: joinPrefill) { joined in
+                Haptics.success()
+                toast = "Joined \(joined.title)"
+                path = [joined.albumID]
+            }
+            .environmentObject(backend)
         }
         .task {
             takePendingToken()
@@ -60,29 +57,18 @@ struct SharedAlbumsScreen: View {
         }
     }
 
-    /// A deep-link token waits here until the user is signed in, then asks for confirmation.
+    /// A deep-link or camera-scanned token waits here until sharing is started, then opens the join
+    /// sheet straight at the PIN step. The PIN is never in the link.
     private func takePendingToken() {
         guard backend.isSignedIn, let token = backend.pendingJoinToken else { return }
         backend.pendingJoinToken = nil
-        showJoin = false
-        joinToken = token
+        joinPrefill = token
+        showJoin = true
     }
 
-    private func redeem(_ token: String) {
-        joinToken = nil
-        joining = true
-        Task {
-            do {
-                let joined = try await backend.redeemInvite(token: token)
-                Haptics.success()
-                toast = "Joined \(joined.title)"
-                path = [joined.albumID]
-            } catch let e {
-                Haptics.warning()
-                toast = BackendErrorText.describe(e)
-            }
-            joining = false
-        }
+    private func openJoin() {
+        joinPrefill = nil
+        showJoin = true
     }
 
     @ViewBuilder private var content: some View {
@@ -95,7 +81,7 @@ struct SharedAlbumsScreen: View {
         } else if !backend.isSignedIn {
             VStack(spacing: 0) {
                 if backend.pendingJoinToken != nil {
-                    NoticeText(text: "Sign in to accept your invitation.", color: Theme.amber).padding(.horizontal, 20).padding(.top, 12)
+                    NoticeText(text: "Add your name to join the album you were invited to.", color: Theme.amber).padding(.horizontal, 20).padding(.top, 12)
                 }
                 SignInView()
             }
@@ -145,11 +131,10 @@ struct SharedAlbumsScreen: View {
         .refreshable { await backend.refreshAlbums() }
         .safeAreaInset(edge: .bottom) {
             BottomActions {
-                if joining { ProgressView().tint(Theme.champagne) }
                 Button { showCreate = true } label: { Label("New shared album", systemImage: "plus") }
                     .buttonStyle(SharePillStyle())
                 HStack(spacing: 10) {
-                    Button { showJoin = true } label: { Label("Join", systemImage: "qrcode.viewfinder") }
+                    Button { openJoin() } label: { Label("Join", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SharePillStyle(kind: .secondary, height: 56))
                     closeButton
                 }
@@ -312,24 +297,26 @@ struct CreateAlbumSheet: View {
     }
 }
 
-/// Join with a scanned QR code or a pasted link / token. The token is validated locally first.
+/// Join in two steps: scan the friend's QR code (or paste the link), then type the 6-digit PIN
+/// they read out. The PIN is checked on the server; five wrong tries cancel the invitation.
 struct JoinAlbumSheet: View {
-    let onToken: (String) -> Void
+    var initialToken: String?
+    let onJoined: ((albumID: UUID, title: String)) -> Void
+    @EnvironmentObject private var backend: Backend
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var token: String?
+    @State private var pin = ""
+    @State private var busy = false
     @State private var error: String?
+    @FocusState private var pinFocused: Bool
 
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Join an album").font(Theme.title(26)).foregroundStyle(Theme.text)
-                    Text("Point the camera at a friend's Silver QR code, or paste the invitation link they sent you.")
-                        .font(Theme.body(15)).foregroundStyle(Theme.secondary)
-                    QRScannerView { scanned in accept(scanned, fromScanner: true) }
-                        .aspectRatio(1, contentMode: .fit)
-                    ShareField(title: "Paste invitation link", text: $text)
+                    if token == nil { scanStep } else { pinStep }
                     if let error { NoticeText(text: error) }
                 }
                 .padding(20)
@@ -338,27 +325,138 @@ struct JoinAlbumSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             BottomActions {
-                Button("Join with this link") { accept(text, fromScanner: false) }
-                    .buttonStyle(SharePillStyle())
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                HStack(spacing: 10) {
-                    Button("Paste") { if let s = UIPasteboard.general.string { text = s; error = nil } }
-                        .buttonStyle(SharePillStyle(kind: .secondary, height: 56))
-                    Button("Cancel") { dismiss() }
-                        .buttonStyle(SharePillStyle(kind: .secondary, height: 56))
+                if token == nil {
+                    Button("Next") { accept(text, fromScanner: false) }
+                        .buttonStyle(SharePillStyle())
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    HStack(spacing: 10) {
+                        Button("Paste") { if let s = UIPasteboard.general.string { text = s; error = nil } }
+                            .buttonStyle(SharePillStyle(kind: .secondary, height: 56))
+                        Button("Cancel") { dismiss() }
+                            .buttonStyle(SharePillStyle(kind: .secondary, height: 56))
+                    }
+                } else {
+                    if busy { ProgressView().tint(Theme.champagne).frame(height: 24) }
+                    Button("Join") { join() }
+                        .buttonStyle(SharePillStyle())
+                        .disabled(busy || !InvitePIN.isValid(pin))
+                        .accessibilityIdentifier("joinWithPIN")
+                    HStack(spacing: 10) {
+                        if initialToken == nil {
+                            Button("Scan again") { token = nil; reset() }
+                                .buttonStyle(SharePillStyle(kind: .secondary, height: 56))
+                        }
+                        Button("Cancel") { dismiss() }
+                            .buttonStyle(SharePillStyle(kind: .secondary, height: 56))
+                    }
                 }
             }
         }
+        .onAppear { if token == nil, let initialToken { token = initialToken; pinFocused = true } }
         .presentationDetents([.large])
         .preferredColorScheme(.dark)
     }
 
+    private var scanStep: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Join an album").font(Theme.title(26)).foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            Text("Point the camera at a friend's Silver QR code, or paste the link they sent you. Then type the PIN they tell you.")
+                .font(Theme.body(15)).foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            QRScannerView { scanned in accept(scanned, fromScanner: true) }
+                .aspectRatio(1, contentMode: .fit)
+            ShareField(title: "Paste invitation link", text: $text)
+        }
+    }
+
+    private var pinStep: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label("Invitation found", systemImage: "checkmark.circle.fill")
+                .font(Theme.label(14, weight: .semibold)).foregroundStyle(Theme.champagne)
+            Text("Enter the PIN").font(Theme.title(26)).foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            Text("Ask the person who showed you the code for its 6-digit PIN. It isn't in the link, so a forwarded link alone can't join.")
+                .font(Theme.body(15)).foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            PINBoxes(pin: pin)
+                .overlay {
+                    // The real field sits on top so a tap anywhere on the boxes focuses it and the
+                    // keyboard's one-time-code autofill and VoiceOver both work.
+                    TextField("", text: Binding(get: { pin }, set: { pin = InvitePIN.clean($0); error = nil }))
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                        .focused($pinFocused)
+                        .foregroundStyle(.clear).tint(.clear)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityLabel("PIN, 6 digits")
+                        .accessibilityValue(pin.isEmpty ? "Empty" : pin.map(String.init).joined(separator: " "))
+                        .onSubmit { join() }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { pinFocused = true }
+        }
+    }
+
+    private func reset() {
+        pin = ""; error = nil; text = ""
+    }
+
     private func accept(_ input: String, fromScanner: Bool) {
-        guard let token = InviteLink.token(fromUserInput: input) else {
+        guard let found = InviteLink.token(fromUserInput: input) else {
             error = fromScanner ? "That QR code isn't a Silver invitation." : "That doesn't look like a Silver invitation link."
             return
         }
-        dismiss()
-        onToken(token)
+        Haptics.success()
+        error = nil
+        token = found
+        pinFocused = true
+    }
+
+    private func join() {
+        guard let token, InvitePIN.isValid(pin), !busy else { return }
+        busy = true; error = nil
+        Task {
+            do {
+                let joined = try await backend.redeemInvite(token: token, pin: pin)
+                dismiss()
+                onJoined(joined)
+            } catch let e {
+                Haptics.warning()
+                pin = ""
+                error = BackendErrorText.describe(e)
+                if (e as? BackendError) == .invalidInvitation, initialToken == nil { self.token = nil }
+            }
+            busy = false
+        }
+    }
+}
+
+/// Six boxes showing the digits typed so far. Decorative: the text field over them is what
+/// VoiceOver reads.
+struct PINBoxes: View {
+    let pin: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(0..<InvitePIN.length, id: \.self) { i in
+                let digits = Array(pin)
+                let filled = i < digits.count
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.06))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(i == digits.count ? Theme.champagne : Color.white.opacity(0.16), lineWidth: i == digits.count ? 2 : 1)
+                    }
+                    .overlay {
+                        Text(filled ? String(digits[i]) : "")
+                            .font(Theme.title(26)).monospacedDigit().foregroundStyle(Theme.text)
+                    }
+                    .frame(height: 60)
+                    .frame(maxWidth: .infinity)
+                if i == 2 { Spacer().frame(width: 6) }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

@@ -134,6 +134,22 @@ struct InviteSheet: View {
                             .frame(maxWidth: 300)
                             .padding(.vertical, 6)
                             .accessibilityLabel("Invitation QR code for \(title)")
+                        if let pin = invitation.pin {
+                            VStack(spacing: 4) {
+                                Text("PIN")
+                                    .font(Theme.label(12, weight: .bold)).tracking(1.4)
+                                    .foregroundStyle(Theme.secondary)
+                                Text(InvitePIN.display(pin))
+                                    .font(.system(size: 40, weight: .semibold, design: .rounded)).monospacedDigit()
+                                    .foregroundStyle(Theme.text)
+                                    .textSelection(.enabled)
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("PIN \(pin.map(String.init).joined(separator: " "))")
+                            .accessibilityIdentifier("invitePIN")
+                            Text("Tell friends the PIN in person. It isn't in the QR code or the link. Five wrong tries cancel this invitation.")
+                                .font(Theme.body(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                        }
                         Text("Friends scan this in Silver, or open the link. Works \(invitation.maxUses) time\(invitation.maxUses == 1 ? "" : "s").")
                             .font(Theme.body(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
                     } else {
@@ -149,7 +165,7 @@ struct InviteSheet: View {
         .task { await reload() }
         .sheet(isPresented: $sharing) {
             if let invitation {
-                ActivitySheet(items: ["Join \"\(title)\" on Silver: \(invitation.url)"])
+                ActivitySheet(items: ["Join \"\(title)\" on Silver: \(invitation.url)\nAsk me for the PIN."])
             }
         }
         .presentationDetents([.large])
