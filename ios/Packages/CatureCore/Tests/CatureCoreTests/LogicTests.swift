@@ -443,4 +443,39 @@ final class AnalysisTests: XCTestCase {
         XCTAssertLessThanOrEqual(SceneIntelligence.hammingDistance(SceneIntelligence.differenceHash(luma9x8: a), SceneIntelligence.differenceHash(luma9x8: b)), 2)
         XCTAssertGreaterThan(SceneIntelligence.hammingDistance(SceneIntelligence.differenceHash(luma9x8: a), SceneIntelligence.differenceHash(luma9x8: a.reversed())), 8)
     }
+
+    // MARK: Night sight
+
+    func testNightSightStepsUpOnlyNearMaximumISO() {
+        XCTAssertEqual(NightSight.nextLevel(current: 0, isoFraction: 0.5), 0)
+        XCTAssertEqual(NightSight.nextLevel(current: 0, isoFraction: 0.85), 1)
+        XCTAssertEqual(NightSight.nextLevel(current: 1, isoFraction: 0.95), 2)
+        XCTAssertEqual(NightSight.nextLevel(current: 2, isoFraction: 1.0), 2)
+    }
+
+    func testNightSightDoesNotFlickerBetweenLevels() {
+        // Stepping down shortens the exposure, so ISO rises by the ratio of the two frame times.
+        // If that rise could reach the step-up threshold the level would bounce for ever.
+        let normal = 1.0 / 30.0
+        for level in 1...NightSight.maxLevel {
+            let here = NightSight.frameSeconds(level: level)!
+            let below = NightSight.frameSeconds(level: level - 1) ?? normal
+            var iso = 0.0
+            // Walk up to the highest ISO that still steps down.
+            while NightSight.nextLevel(current: level, isoFraction: iso) != level { iso += 0.001 }
+            let justDropped = iso - 0.001
+            XCTAssertGreaterThan(justDropped, 0)
+            XCTAssertLessThan(justDropped * here / below, 0.8, "level \(level) would bounce")
+        }
+        XCTAssertEqual(NightSight.nextLevel(current: 2, isoFraction: 0.1), 1)
+        XCTAssertEqual(NightSight.nextLevel(current: 1, isoFraction: 0.05), 0)
+        XCTAssertEqual(NightSight.nextLevel(current: 1, isoFraction: 0.4), 1)
+    }
+
+    func testNightSightLevelsGetSlowerAndBlendLess() {
+        XCTAssertNil(NightSight.frameSeconds(level: 0))
+        XCTAssertLessThan(NightSight.frameSeconds(level: 1)!, NightSight.frameSeconds(level: 2)!)
+        XCTAssertEqual(NightSight.frameBlend(level: 0), 0)
+        XCTAssertGreaterThan(NightSight.frameBlend(level: 1), NightSight.frameBlend(level: 2))
+    }
 }

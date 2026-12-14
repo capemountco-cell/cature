@@ -19,6 +19,9 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
     private var drawnIndex = -1
     private var look = ResolvedLook(profile: ProfileLibrary.defaultProfile, edits: EditParameters())
     private var aids = Aids()
+    /// How much of the previous picture to keep (0 = none). Set in the dark to average away grain.
+    private var blend = 0.0
+    private var accumulator: CIImageAccumulator?
     private let commandQueue: MTLCommandQueue?
     private let analysisQueue = DispatchQueue(label: "com.cature.viewfinder.analysis", qos: .utility)
     private var analysing = false
@@ -48,6 +51,26 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
         lock.lock(); self.look = look; self.aids = aids; lock.unlock()
     }
 
+    func update(frameBlend: Double) {
+        lock.lock(); blend = frameBlend; lock.unlock()
+    }
+
+    /// Averages this frame with the ones before it. Grain differs from frame to frame and cancels; the scene doesn't.
+    private func averaged(_ frame: CIImage, keep: Double) -> CIImage {
+        guard keep > 0 else { accumulator = nil; return frame }
+        if let acc = accumulator, acc.extent == frame.extent {
+            let mixed = frame.applyingFilter("CIDissolveTransition",
+                                             parameters: [kCIInputTargetImageKey: acc.image(), kCIInputTimeKey: keep])
+                .cropped(to: frame.extent)
+            acc.setImage(mixed)
+            return acc.image()
+        }
+        guard let acc = CIImageAccumulator(extent: frame.extent, format: .RGBAh) else { return frame }
+        acc.setImage(frame)
+        accumulator = acc
+        return frame
+    }
+
     /// Renders `image` (origin bottom-left, as Core Image defines it) upright into a Metal texture whose first row is the top.
     static func render(_ image: CIImage, to texture: MTLTexture, commandBuffer: MTLCommandBuffer?) {
         let destination = CIRenderDestination(width: texture.width, height: texture.height, pixelFormat: texture.pixelFormat,
@@ -64,7 +87,7 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         lock.lock()
-        let buffer = pixelBuffer, index = frameIndex, look = self.look, aids = self.aids
+        let buffer = pixelBuffer, index = frameIndex, look = self.look, aids = self.aids, keep = blend
         lock.unlock()
         guard let buffer, index != drawnIndex, let drawable = view.currentDrawable, let queue = commandQueue,
               let commandBuffer = queue.makeCommandBuffer() else { return }
@@ -72,6 +95,7 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
 
         var image = CIImage(cvPixelBuffer: buffer)
         frameSize = image.extent.size
+        image = averaged(image, keep: keep)
         if aids.liveLook {
             let scene = SceneImage(image: image, kind: .displayReferred, fullSize: image.extent.size)
             var options = LookRenderer.Options()

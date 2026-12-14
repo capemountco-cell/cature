@@ -52,6 +52,9 @@ final class CameraModel: ObservableObject {
             }
         }
         engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        engine.$nightLevel.removeDuplicates()
+            .sink { [renderer] level in renderer.update(frameBlend: NightSight.frameBlend(level: level)) }
+            .store(in: &bag)
         settings.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.pushLook() }
         }.store(in: &bag)

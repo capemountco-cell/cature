@@ -57,6 +57,9 @@ final class CameraEngine: NSObject, ObservableObject {
     @Published private(set) var zoomFactor: CGFloat = 1
     @Published private(set) var maxZoom: CGFloat = 1
     @Published var flashMode: AVCaptureDevice.FlashMode = .off
+    /// 0 normally; 1 or 2 while the viewfinder is using longer exposures to see in the dark.
+    @Published private(set) var nightLevel = 0
+    private var nightChangedAt = Date.distantPast
 
     let session = AVCaptureSession()
     /// Called on the video queue with every viewfinder frame.
@@ -185,6 +188,7 @@ final class CameraEngine: NSObject, ObservableObject {
         // A camera can come back still locked from an earlier manual setting; always start in full auto.
         if (try? device.lockForConfiguration()) != nil {
             CameraEngine.resetToAutomatic(device)
+            CameraEngine.applyNightSight(level: 0, to: device)
             device.unlockForConfiguration()
         }
         if photoOutput.isAppleProRAWSupported { photoOutput.isAppleProRAWEnabled = true }
@@ -218,6 +222,7 @@ final class CameraEngine: NSObject, ObservableObject {
             e.activeLens = lens
             e.isManualExposure = false; e.isManualFocus = false; e.isManualWhiteBalance = false; e.isExposureLocked = false
             e.zoomFactor = 1; e.maxZoom = maxZ
+            e.nightLevel = 0
             if !caps.hasFlash { e.flashMode = .off }
         }
     }
@@ -239,7 +244,36 @@ final class CameraEngine: NSObject, ObservableObject {
             if r != self.readout { self.readout = r }
             let focusing = d.isAdjustingFocus
             if focusing != self.isFocusing { self.isFocusing = focusing }
+            self.updateNightSight(d)
         }
+    }
+
+    /// In the dark, lets each viewfinder frame gather light for longer instead of leaning on a noisy ISO.
+    /// Main queue. Waits between changes so auto exposure can settle on the new frame time first.
+    private func updateNightSight(_ d: AVCaptureDevice) {
+        guard Date().timeIntervalSince(nightChangedAt) > 1.2 else { return }
+        var next = 0
+        if !isManualExposure, !isExposureLocked, d.activeFormat.maxISO > 0 {
+            next = NightSight.nextLevel(current: nightLevel, isoFraction: Double(d.iso / d.activeFormat.maxISO))
+        }
+        guard next != nightLevel else { return }
+        nightLevel = next
+        nightChangedAt = Date()
+        withDevice { CameraEngine.applyNightSight(level: next, to: $0) }
+    }
+
+    /// Device must be locked for configuration.
+    private static func applyNightSight(level: Int, to d: AVCaptureDevice) {
+        if d.isLowLightBoostSupported { d.automaticallyEnablesLowLightBoostWhenAvailable = true }
+        guard let seconds = NightSight.frameSeconds(level: level) else {
+            d.activeVideoMaxFrameDuration = .invalid   // back to the format's default
+            return
+        }
+        // Never ask for a frame longer than the sensor format can deliver.
+        let slowest = d.activeFormat.videoSupportedFrameRateRanges.map { $0.maxFrameDuration.seconds }.max() ?? (1.0 / 30.0)
+        let fastest = d.activeFormat.videoSupportedFrameRateRanges.map { $0.minFrameDuration.seconds }.min() ?? (1.0 / 30.0)
+        let t = max(fastest, min(seconds, slowest))
+        d.activeVideoMaxFrameDuration = CMTime(seconds: t, preferredTimescale: 600)
     }
 
     @objc private func interrupted(_ note: Notification) {
