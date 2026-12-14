@@ -99,6 +99,26 @@ public struct CapturePlan: Equatable, Sendable {
 }
 
 public enum CapturePlanner {
+    /// The modes this camera can really shoot, in menu order. Standard always works.
+    public static func availableModes(capabilities c: CameraCapabilities) -> [CaptureMode] {
+        CaptureMode.allCases.filter { mode in
+            switch mode {
+            case .standard: return true
+            case .naturalRAW: return c.supportsBayerRAW || c.supportsProRAW
+            case .cinematicFusion: return c.supportsBayerRAW && c.maxBracketedFrames >= 2
+            case .proRAW: return c.supportsProRAW
+            }
+        }
+    }
+
+    /// The mode to shoot with when `requested` may not exist on this camera: the request itself
+    /// if it works, otherwise single-frame RAW, otherwise Standard.
+    public static func usableMode(_ requested: CaptureMode, capabilities c: CameraCapabilities) -> CaptureMode {
+        let available = availableModes(capabilities: c)
+        if available.contains(requested) { return requested }
+        return available.contains(.naturalRAW) ? .naturalRAW : .standard
+    }
+
     /// Chooses the real capture format for a requested mode on the current hardware.
     /// The camera never pretends: if RAW is unavailable the plan says so.
     public static func plan(mode: CaptureMode, capabilities c: CameraCapabilities, flashOn: Bool = false,

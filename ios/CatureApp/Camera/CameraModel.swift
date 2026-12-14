@@ -147,7 +147,12 @@ final class CameraModel: ObservableObject {
 
     var lowLight: Bool { engine.readout.iso >= 640 || histogram.meanLuma < 0.12 }
 
-    var plan: CapturePlan { engine.plan(for: settings.captureMode, lowLight: lowLight) }
+    /// The modes this camera can shoot; the menus offer only these.
+    var availableModes: [CaptureMode] { CapturePlanner.availableModes(capabilities: engine.capabilities) }
+    /// The saved mode if this camera can shoot it, otherwise the nearest one that works.
+    var captureMode: CaptureMode { CapturePlanner.usableMode(settings.captureMode, capabilities: engine.capabilities) }
+
+    var plan: CapturePlan { engine.plan(for: captureMode, lowLight: lowLight) }
 
     private func flashShutter() {
         Haptics.shutter()
@@ -185,7 +190,7 @@ final class CameraModel: ObservableObject {
         if settings.tagLocation { LocationProvider.shared.refresh() }
         let location = settings.tagLocation ? LocationProvider.shared.location : nil
         let profile = self.profile, edits = captureEdits, roll = self.roll
-        engine.capture(mode: settings.captureMode, lowLight: lowLight, location: location) { [weak self] result in
+        engine.capture(mode: captureMode, lowLight: lowLight, location: location) { [weak self] result in
             guard let self else { return }
             switch result {
             case .failure(let error):

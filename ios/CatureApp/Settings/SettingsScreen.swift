@@ -50,7 +50,9 @@ struct SettingsScreen: View {
                     SectionHeader(title: "Capture").padding(.top, 6)
                     Card(padding: 6) {
                         VStack(spacing: 0) {
-                            pickerRow("Default mode", selection: $settings.captureMode, options: CaptureMode.allCases) { $0.title }
+                            pickerRow("Default mode",
+                                      selection: Binding(get: { camera.captureMode }, set: { settings.captureMode = $0 }),
+                                      options: camera.availableModes) { $0.title }
                             pickerRow("Date stamp", selection: $settings.dateStamp, options: DateStampStyle.allCases) { $0.rawValue.capitalized }
                         }
                     }

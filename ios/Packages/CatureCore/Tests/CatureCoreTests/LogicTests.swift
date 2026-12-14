@@ -211,6 +211,20 @@ final class CapturePlannerTests: XCTestCase {
     let noRaw = CameraCapabilities()
     let proOnly = CameraCapabilities(supportsBayerRAW: false, supportsProRAW: true, maxBracketedFrames: 0)
 
+    func testOnlyModesTheCameraCanShootAreOffered() {
+        XCTAssertEqual(CapturePlanner.availableModes(capabilities: pro), CaptureMode.allCases)
+        XCTAssertEqual(CapturePlanner.availableModes(capabilities: noRaw), [.standard])
+        XCTAssertEqual(Set(CapturePlanner.availableModes(capabilities: proOnly)), [.naturalRAW, .proRAW, .standard])
+        let bayerOnly = CameraCapabilities(supportsBayerRAW: true, supportsProRAW: false, maxBracketedFrames: 3)
+        XCTAssertFalse(CapturePlanner.availableModes(capabilities: bayerOnly).contains(.proRAW))
+        // A saved choice the camera can't honour quietly becomes one that works, with nothing to explain.
+        XCTAssertEqual(CapturePlanner.usableMode(.proRAW, capabilities: bayerOnly), .naturalRAW)
+        XCTAssertNil(CapturePlanner.plan(mode: CapturePlanner.usableMode(.proRAW, capabilities: bayerOnly), capabilities: bayerOnly).fallbackReason)
+        XCTAssertEqual(CapturePlanner.usableMode(.cinematicFusion, capabilities: noRaw), .standard)
+        XCTAssertNil(CapturePlanner.plan(mode: CapturePlanner.usableMode(.naturalRAW, capabilities: noRaw), capabilities: noRaw).fallbackReason)
+        XCTAssertEqual(CapturePlanner.usableMode(.cinematicFusion, capabilities: pro), .cinematicFusion)
+    }
+
     func testModesMapToFormats() {
         XCTAssertEqual(CapturePlanner.plan(mode: .naturalRAW, capabilities: pro).format, .bayerRAW)
         XCTAssertEqual(CapturePlanner.plan(mode: .proRAW, capabilities: pro).format, .proRAW)

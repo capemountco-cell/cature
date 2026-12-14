@@ -11,7 +11,7 @@ struct CaptureModeSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Capture mode").font(Theme.title(22)).foregroundStyle(Theme.text).padding(.top, 20)
-                ForEach(CaptureMode.allCases, id: \.self) { mode in
+                ForEach(camera.availableModes, id: \.self) { mode in
                     let plan = camera.engine.plan(for: mode, lowLight: camera.lowLight)
                     Button {
                         Haptics.tick()
@@ -23,7 +23,7 @@ struct CaptureModeSheet: View {
                                 Text(mode.title).font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.text)
                                 Spacer()
                                 Badge(text: plan.format.badge, color: plan.format.isRAW ? Theme.amber : Theme.champagne)
-                                if settings.captureMode == mode { Image(systemName: "checkmark").foregroundStyle(Theme.amber) }
+                                if camera.captureMode == mode { Image(systemName: "checkmark").foregroundStyle(Theme.amber) }
                             }
                             Text(mode.explanation).font(Theme.body(13)).foregroundStyle(Theme.secondary)
                                 .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
@@ -34,10 +34,10 @@ struct CaptureModeSheet: View {
                         }
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.raised))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(settings.captureMode == mode ? Theme.champagne : .clear, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(camera.captureMode == mode ? Theme.champagne : .clear, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(settings.captureMode == mode ? .isSelected : [])
+                    .accessibilityAddTraits(camera.captureMode == mode ? .isSelected : [])
                 }
                 Text("Now recording: \(camera.plan.format.provenance)")
                     .font(Theme.body(12)).foregroundStyle(Theme.secondary).padding(.top, 6)

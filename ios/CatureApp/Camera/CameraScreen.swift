@@ -261,7 +261,7 @@ struct CameraScreen: View {
                 .background(Circle().fill(camera.plan.format.isRAW ? Color.white : Theme.frost))
         }
         .buttonStyle(LiquidPressStyle())
-        .accessibilityLabel("Capture mode: \(settings.captureMode.title), recording \(camera.plan.format.badge)")
+        .accessibilityLabel("Capture mode: \(camera.captureMode.title), recording \(camera.plan.format.badge)")
         .accessibilityIdentifier("captureModeButton")
     }
 
