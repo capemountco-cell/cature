@@ -7,7 +7,15 @@ import CatureCore
 struct PhotoDetailScreen: View {
     private let siblings: [PhotoRecord]
     @State private var current: PhotoRecord
-    @State private var slideEdge: Edge = .trailing
+    /// How far the photographs are dragged sideways right now; the neighbours ride along beside it.
+    @State private var dragX: CGFloat = 0
+    @State private var pageWidth: CGFloat = 390
+    @State private var settling = false
+    /// Developed previews of the photographs either side, so a swipe never shows an empty frame.
+    @State private var neighbourImages: [UUID: UIImage] = [:]
+    @State private var flashText: String?
+    @State private var flashToken = 0
+    private let pageGap: CGFloat = 14
     private var photo: PhotoRecord { current }
     @EnvironmentObject private var darkroom: Darkroom
     @Environment(\.dismiss) private var dismiss
@@ -37,21 +45,99 @@ struct PhotoDetailScreen: View {
 
     private var position: Int? { siblings.firstIndex { $0.id == current.id } }
 
-    /// Moves to the neighbouring photograph. `step` is +1 for the next one, -1 for the previous.
+    private var previous: PhotoRecord? { position.flatMap { siblings.indices.contains($0 - 1) ? siblings[$0 - 1] : nil } }
+    private var next: PhotoRecord? { position.flatMap { siblings.indices.contains($0 + 1) ? siblings[$0 + 1] : nil } }
+
+    /// Moves to the neighbouring photograph with the same slide a swipe makes.
+    /// `step` is +1 for the next one, -1 for the previous (VoiceOver actions and the filmstrip use it).
     private func move(_ step: Int) {
+        guard let index = position, !settling else { return }
+        guard siblings.indices.contains(index + step) else { bump(atEnd: step > 0); return }
+        slide(step)
+    }
+
+    private func dragChanged(_ dx: CGFloat) {
+        guard !settling, siblings.count > 1 else { return }
+        // Past either end the photograph only gives a little, so the edge is felt.
+        let blocked = (dx > 0 && previous == nil) || (dx < 0 && next == nil)
+        dragX = blocked ? dx / 3 : dx
+    }
+
+    private func dragEnded(_ dx: CGFloat, predicted: CGFloat) {
+        guard !settling, siblings.count > 1 else { return }
+        let threshold = pageWidth * 0.3
+        var step = 0
+        if dx < -threshold || predicted < -pageWidth * 0.6 { step = 1 }
+        if dx > threshold || predicted > pageWidth * 0.6 { step = -1 }
+        if step != 0, let index = position, siblings.indices.contains(index + step) {
+            slide(step)
+        } else {
+            if step != 0 { bump(atEnd: step > 0) }
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { dragX = 0 }
+        }
+    }
+
+    private func slide(_ step: Int) {
         guard let index = position else { return }
-        let target = index + step
-        guard siblings.indices.contains(target) else { Haptics.warning(); return }
-        slideEdge = step > 0 ? .trailing : .leading
+        let target = siblings[index + step]
+        settling = true
         Haptics.tick()
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-            image = nil
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.92)) {
+            dragX = -CGFloat(step) * (pageWidth + pageGap)
+        } completion: {
+            show(target)
+        }
+    }
+
+    /// Makes `target` the current photograph without animation: by now it is already on screen.
+    private func show(_ target: PhotoRecord) {
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
+            image = neighbourImages[target.id]
             loadedPath = nil
             requestedRender = false
             original = nil
             originalFor = nil
             pinnedOriginal = false
-            current = siblings[target]
+            current = target
+            dragX = 0
+        }
+        settling = false
+        if let index = position { flash("\(index + 1) of \(siblings.count)") }
+    }
+
+    /// Filmstrip taps can jump several photographs: a quick crossfade.
+    private func jump(to target: PhotoRecord) {
+        guard target.id != current.id, !settling else { return }
+        guard let from = position, let to = siblings.firstIndex(where: { $0.id == target.id }) else { return }
+        if abs(to - from) == 1 { slide(to - from); return }
+        Haptics.tick()
+        show(target)
+    }
+
+    private func bump(atEnd: Bool) {
+        Haptics.warning()
+        flash(atEnd ? "Last photograph" : "First photograph")
+    }
+
+    private func flash(_ text: String) {
+        flashToken += 1
+        let token = flashToken
+        withAnimation(.easeOut(duration: 0.15)) { flashText = text }
+        Task {
+            try? await Task.sleep(for: .seconds(1.1))
+            if token == flashToken { withAnimation(.easeIn(duration: 0.25)) { flashText = nil } }
+        }
+    }
+
+    /// Loads the developed previews either side of the current photograph (thumbnails first).
+    private func loadNeighbours() async {
+        let wanted = [previous, next].compactMap { $0 }
+        neighbourImages = neighbourImages.filter { id, _ in wanted.contains { $0.id == id } }
+        for photo in wanted where neighbourImages[photo.id] == nil {
+            if let thumb = await RenderLoader.image(at: darkroom.thumbURL(photo)) { neighbourImages[photo.id] = thumb }
+            if let preview = await RenderLoader.image(at: darkroom.previewURL(photo)) { neighbourImages[photo.id] = preview }
         }
     }
 
@@ -65,13 +151,68 @@ struct PhotoDetailScreen: View {
         .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
-    private var live: some View {
+    private var live: some View { sheets(liveContent) }
+
+    private var liveContent: some View {
         let url = darkroom.previewURL(photo)
         return VStack(spacing: 0) {
+            pager
+            caption
+            if siblings.count > 1 {
+                Filmstrip(photos: siblings, currentID: current.id, onPick: { jump(to: $0) }, onStep: { move($0) })
+            }
+            actionBar
+        }
+        .task(id: "\(url.path)#\(darkroom.renderTick)") { await load(url) }
+        .task(id: "\(current.id)#\(darkroom.renderTick)") { await loadNeighbours() }
+        .task(id: "\(revealing)#\(darkroom.originalLookURL(photo, thumb: false).lastPathComponent)") {
+            guard revealing else { return }
+            let target = photo
+            let loaded = await darkroom.originalLookImage(for: target, thumb: false)
+            if target.id == photo.id { original = loaded; originalFor = target.id }
+        }
+    }
+
+    /// The current photograph between its neighbours. A drag moves all three together.
+    private var pager: some View {
+        GeometryReader { geo in
+            ZStack {
+                if let previous {
+                    NeighbourImage(image: neighbourImages[previous.id])
+                        .offset(x: dragX - geo.size.width - pageGap)
+                }
+                currentPage
+                    .offset(x: dragX)
+                if let next {
+                    NeighbourImage(image: neighbourImages[next.id])
+                        .offset(x: dragX + geo.size.width + pageGap)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+            .overlay(alignment: .top) {
+                if let flashText {
+                    Text(flashText)
+                        .font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.text)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.top, 12)
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                }
+            }
+            .onAppear { pageWidth = geo.size.width }
+            .onChange(of: geo.size.width) { _, w in pageWidth = w }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var currentPage: some View {
             ZoomableImage(image: revealing && originalFor == photo.id ? (original ?? image) : image,
-                          onSwipe: siblings.count > 1 ? { move($0) } : nil)
+                          onDrag: siblings.count > 1 ? { dragChanged($0) } : nil,
+                          onDragEnd: siblings.count > 1 ? { dragEnded($0, predicted: $1) } : nil)
                 .id(photo.id)
-                .transition(.asymmetric(insertion: .move(edge: slideEdge).combined(with: .opacity), removal: .opacity))
+                .transition(.opacity)
                 .holdToReveal { now in
                     holding = now
                     if now { Haptics.tap() }
@@ -92,17 +233,10 @@ struct PhotoDetailScreen: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.15), value: revealing)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            caption
-            actionBar
-        }
-        .task(id: "\(url.path)#\(darkroom.renderTick)") { await load(url) }
-        .task(id: "\(revealing)#\(darkroom.originalLookURL(photo, thumb: false).lastPathComponent)") {
-            guard revealing else { return }
-            let target = photo
-            let loaded = await darkroom.originalLookImage(for: target, thumb: false)
-            if target.id == photo.id { original = loaded; originalFor = target.id }
-        }
+    }
+
+    private func sheets<V: View>(_ content: V) -> some View {
+        content
         .sheet(isPresented: $showInfo) {
             PhotoInfoSheet(photo: photo)
                 .presentationDetents([.medium, .large])
@@ -206,10 +340,13 @@ struct PhotoDetailScreen: View {
 }
 
 /// Pinch to zoom, drag to pan, double-tap to toggle 1x / 2.5x.
-/// When the picture is not zoomed, a horizontal swipe reports +1 (next) or -1 (previous) to `onSwipe`.
+/// When the picture is not zoomed, a sideways drag is reported live to `onDrag` (the horizontal
+/// distance) and on release to `onDragEnd` (distance, predicted distance including the flick).
 struct ZoomableImage: View {
     let image: UIImage?
-    var onSwipe: ((Int) -> Void)? = nil
+    var onDrag: ((CGFloat) -> Void)? = nil
+    var onDragEnd: ((CGFloat, CGFloat) -> Void)? = nil
+    @State private var paging = false
     @State private var scale: CGFloat = 1
     @State private var baseScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -256,23 +393,105 @@ struct ZoomableImage: View {
     }
 
     private func pan(in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 8)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
-                guard scale > 1.01 else { return }
+                guard scale > 1.01 else {
+                    // Decide once per drag whether it is a sideways page turn.
+                    let dx = value.translation.width, dy = value.translation.height
+                    if !paging, abs(dx) > abs(dy) { paging = true }
+                    if paging { onDrag?(dx) }
+                    return
+                }
                 let next = CGSize(width: baseOffset.width + value.translation.width, height: baseOffset.height + value.translation.height)
                 offset = clamped(next, in: size)
             }
             .onEnded { value in
                 baseOffset = offset
-                guard scale <= 1.01, let onSwipe else { return }
-                let dx = value.translation.width, dy = value.translation.height
-                if abs(dx) > 60, abs(dx) > abs(dy) * 1.5 { onSwipe(dx < 0 ? 1 : -1) }
+                defer { paging = false }
+                guard scale <= 1.01, paging else { return }
+                onDragEnd?(value.translation.width, value.predictedEndTranslation.width)
             }
     }
 
     private func clamped(_ o: CGSize, in size: CGSize) -> CGSize {
         let maxX = max(0, (scale - 1) * size.width / 2), maxY = max(0, (scale - 1) * size.height / 2)
         return CGSize(width: min(max(o.width, -maxX), maxX), height: min(max(o.height, -maxY), maxY))
+    }
+}
+
+/// A neighbouring photograph riding beside the current one during a swipe.
+private struct NeighbourImage: View {
+    let image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color.clear
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                ProgressView().tint(Theme.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A strip of small thumbnails under the photograph. The current one is larger, rimmed in white and
+/// kept in the middle, so a swipe visibly moves your place in the roll. Tap one to jump to it.
+/// VoiceOver reads it as one adjustable control: swipe up or down to move between photographs.
+struct Filmstrip: View {
+    let photos: [PhotoRecord]
+    let currentID: UUID
+    let onPick: (PhotoRecord) -> Void
+    let onStep: (Int) -> Void
+
+    private var index: Int { photos.firstIndex { $0.id == currentID } ?? 0 }
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 3) {
+                        ForEach(photos) { photo in
+                            let isCurrent = photo.id == currentID
+                            Button { onPick(photo) } label: {
+                                PhotoThumbnail(photo: photo, aspect: isCurrent ? 40.0 / 56.0 : 32.0 / 46.0)
+                                    .frame(width: isCurrent ? 40 : 32, height: isCurrent ? 56 : 46)
+                                    .clipShape(RoundedRectangle(cornerRadius: isCurrent ? 6 : 4, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: isCurrent ? 6 : 4, style: .continuous)
+                                            .strokeBorder(isCurrent ? Color.white : Color.white.opacity(0.14), lineWidth: isCurrent ? 2 : 1)
+                                    }
+                                    .opacity(isCurrent ? 1 : 0.7)
+                                    .padding(.horizontal, isCurrent ? 6 : 0)
+                                    .frame(height: 60)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .id(photo.id)
+                        }
+                    }
+                    .padding(.horizontal, max(0, geo.size.width / 2 - 26))
+                }
+                .onAppear { proxy.scrollTo(currentID, anchor: .center) }
+                .onChange(of: currentID) { _, id in
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { proxy.scrollTo(id, anchor: .center) }
+                }
+            }
+        }
+        .frame(height: 60)
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: currentID)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Filmstrip")
+        .accessibilityValue("Photograph \(index + 1) of \(photos.count)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onStep(1)
+            case .decrement: onStep(-1)
+            @unknown default: break
+            }
+        }
     }
 }
 
