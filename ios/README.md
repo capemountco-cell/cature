@@ -55,8 +55,9 @@ belongs to the app.
 3. generates the project and resolves packages;
 4. runs the app's unit and UI tests on an iOS simulator;
 5. builds Release for physical devices (arm64) with code signing disabled;
-6. validates the bundle and packages `Cature.ipa` with a SHA-256;
-7. uploads the artifacts **Cature-unsigned-ipa** and **build-logs**.
+6. validates the bundle and packages `Silver-<version>-build<run number>-<commit>.ipa` with a
+   SHA-256 (the run number is also the app's build number);
+7. uploads that IPA as an artifact of the same name, and **build-logs**.
 
 Installing the artifact: [Documentation/SideloadlyInstall.md](Documentation/SideloadlyInstall.md).
 

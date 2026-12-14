@@ -1,6 +1,9 @@
 # Installing Cature with Sideloadly
 
-The CI workflow produces an **unsigned** `Cature.ipa`. iOS will not run unsigned apps, so the IPA
+The CI workflow produces an **unsigned** IPA named `Silver-<version>-build<number>-<commit>.ipa`,
+for example `Silver-1.0.0-build57-478c553.ipa`. The build number goes up with every CI run and is
+also the app's own build number (Settings shows it as "1.0.0 (57)"), so a file always matches
+what's installed. iOS will not run unsigned apps, so the IPA
 is signed with your own Apple ID at install time. Sideloadly does this on a Mac or Windows PC.
 
 ## What you need
@@ -13,13 +16,13 @@ is signed with your own Apple ID at install time. Sideloadly does this on a Mac 
 ## Steps
 
 1. **Download the build.** On GitHub open the repository's *Actions* tab, choose the latest
-   successful *Cature iOS* run, and download the artifact **Cature-unsigned-ipa**. Unzip it; you
-   get `Cature.ipa` and `Cature.ipa.sha256`.
+   successful *Cature iOS* run, and download the artifact named like the IPA. Unzip it; you get
+   `Silver-….ipa` and its `.sha256` file.
 2. **Check the file.** The checksum must match the one in the `.sha256` file and in the run summary.
-   - macOS: `shasum -a 256 Cature.ipa`
-   - Windows (PowerShell): `Get-FileHash Cature.ipa -Algorithm SHA256`
+   - macOS: `shasum -a 256 Silver-1.0.0-build57-478c553.ipa`
+   - Windows (PowerShell): `Get-FileHash Silver-1.0.0-build57-478c553.ipa -Algorithm SHA256`
 3. **Connect the iPhone**, unlock it and tap *Trust* when asked.
-4. **Open Sideloadly.** Drag `Cature.ipa` onto it, select your device, and enter your Apple ID.
+4. **Open Sideloadly.** Drag the `.ipa` onto it, select your device, and enter your Apple ID.
 5. Press **Start**. Enter your Apple ID password when prompted (and the two-factor code). The
    password is sent to Apple to create a signing certificate. If you prefer, use a separate Apple
    ID for sideloading.

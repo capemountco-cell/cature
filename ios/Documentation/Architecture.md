@@ -102,7 +102,8 @@ not available to apps signed with a free Apple ID.
 **Unsigned IPA from CI.** The workflow builds a Release arm64 device build with code signing
 disabled, validates the bundle (`Scripts/package_ipa.sh`: platform, single arm64 slice, usage
 strings, kernel library, no service-role marker in the binary) and zips `Payload/Cature.app` as
-`Cature.ipa` with a SHA-256. Signing happens at install time
+`Silver-<version>-build<run number>-<commit>.ipa` with a SHA-256. The run number is also written
+into the app and widget as their build number (`CURRENT_PROJECT_VERSION`). Signing happens at install time
 ([SideloadlyInstall.md](SideloadlyInstall.md)).
 
 **No third-party SDKs beyond the Supabase client.** No analytics, advertising or crash-reporting

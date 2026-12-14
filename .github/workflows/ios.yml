@@ -91,18 +91,22 @@ jobs:
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
             -skipPackagePluginValidation -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             2>&1 | tee "$RUNNER_TEMP/device-build.log" | grep -E "error:|\*\* " || true
           grep -q "\*\* BUILD SUCCEEDED \*\*" "$RUNNER_TEMP/device-build.log"
 
-      - name: Validate bundle and package Cature.ipa
+      - name: Validate bundle and package the IPA
+        id: package
         run: |
           mkdir -p build
-          Scripts/package_ipa.sh "$RUNNER_TEMP/dd-device/Build/Products/Release-iphoneos/Cature.app" "$PWD/build"
+          Scripts/package_ipa.sh "$RUNNER_TEMP/dd-device/Build/Products/Release-iphoneos/Cature.app" "$PWD/build" "${GITHUB_SHA::7}"
+          name=$(cat build/ipa-name.txt)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
           {
-            echo "### Cature.ipa (unsigned, arm64 device build)"
+            echo "### $name.ipa (unsigned, arm64 device build)"
             echo '```'
-            cat build/Cature.ipa.sha256
-            ls -lh build/Cature.ipa
+            cat "build/$name.ipa.sha256"
+            ls -lh "build/$name.ipa"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -119,10 +123,10 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Cature-unsigned-ipa
+          name: ${{ steps.package.outputs.name }}
           path: |
-            ios/build/Cature.ipa
-            ios/build/Cature.ipa.sha256
+            ios/build/${{ steps.package.outputs.name }}.ipa
+            ios/build/${{ steps.package.outputs.name }}.ipa.sha256
           if-no-files-found: error
 
       - name: Upload logs
