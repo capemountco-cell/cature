@@ -21,6 +21,13 @@ struct PhotoDetailScreen: View {
     @State private var confirmDelete = false
     @State private var confirmRevert = false
     @State private var removed = false
+    @State private var holding = false
+    @State private var pinnedOriginal = false
+    @State private var original: UIImage?
+    @State private var originalFor: UUID?
+
+    /// True while the photograph is shown as captured, without its look.
+    private var revealing: Bool { holding || pinnedOriginal }
 
     /// `siblings` is the ordered list the photograph was opened from; leave it empty for a single photograph.
     init(photo: PhotoRecord, among siblings: [PhotoRecord] = []) {
@@ -41,6 +48,9 @@ struct PhotoDetailScreen: View {
             image = nil
             loadedPath = nil
             requestedRender = false
+            original = nil
+            originalFor = nil
+            pinnedOriginal = false
             current = siblings[target]
         }
     }
@@ -58,21 +68,41 @@ struct PhotoDetailScreen: View {
     private var live: some View {
         let url = darkroom.previewURL(photo)
         return VStack(spacing: 0) {
-            ZoomableImage(image: image, onSwipe: siblings.count > 1 ? { move($0) } : nil)
+            ZoomableImage(image: revealing && originalFor == photo.id ? (original ?? image) : image,
+                          onSwipe: siblings.count > 1 ? { move($0) } : nil)
                 .id(photo.id)
                 .transition(.asymmetric(insertion: .move(edge: slideEdge).combined(with: .opacity), removal: .opacity))
+                .holdToReveal { now in
+                    holding = now
+                    if now { Haptics.tap() }
+                }
+                .accessibilityHint("Touch and hold to see the photograph without its look.")
+                .accessibilityValue(revealing ? "Showing original" : "")
                 .accessibilityAction(named: "Next photograph") { move(1) }
                 .accessibilityAction(named: "Previous photograph") { move(-1) }
+                .accessibilityAction(named: pinnedOriginal ? "Show developed look" : "Show original look") { pinnedOriginal.toggle() }
                 .overlay {
                     if image == nil || darkroom.developing.contains(photo.id) {
                         ProgressView().tint(Theme.champagne)
                     }
                 }
+                .overlay(alignment: .top) {
+                    if revealing {
+                        OriginalLookBadge(loading: original == nil || originalFor != photo.id).padding(.top, 12).transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: revealing)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             caption
             actionBar
         }
         .task(id: "\(url.path)#\(darkroom.renderTick)") { await load(url) }
+        .task(id: "\(revealing)#\(darkroom.originalLookURL(photo, thumb: false).lastPathComponent)") {
+            guard revealing else { return }
+            let target = photo
+            let loaded = await darkroom.originalLookImage(for: target, thumb: false)
+            if target.id == photo.id { original = loaded; originalFor = target.id }
+        }
         .sheet(isPresented: $showInfo) {
             PhotoInfoSheet(photo: photo)
                 .presentationDetents([.medium, .large])
@@ -99,7 +129,7 @@ struct PhotoDetailScreen: View {
 
     private var caption: some View {
         HStack(spacing: 8) {
-            Text(photo.profileName).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.text)
+            Text(revealing ? "Original" : photo.profileName).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.text)
             Badge(text: photo.captureFormat.badge)
             Spacer()
             if let position, siblings.count > 1 {

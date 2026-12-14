@@ -25,6 +25,7 @@ struct GalleryScreen: View {
 
     @State private var filter: GalleryFilter = .all
     @State private var selecting = false
+    @State private var path: [UUID] = []
     @State private var selection: Set<UUID> = []
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
@@ -39,7 +40,7 @@ struct GalleryScreen: View {
     private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack {
                 Theme.background.ignoresSafeArea()
                 content
@@ -199,22 +200,19 @@ struct GalleryScreen: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func cell(_ photo: PhotoRecord) -> some View {
-        if selecting {
-            Button {
+    private func cell(_ photo: PhotoRecord) -> some View {
+        let selected = selecting && selection.contains(photo.id)
+        return LibraryTile(photo: photo) {
+            if selecting {
                 Haptics.tick()
                 if selection.contains(photo.id) { selection.remove(photo.id) } else { selection.insert(photo.id) }
-            } label: {
-                cellImage(photo, selected: selection.contains(photo.id))
+            } else {
+                path.append(photo.id)
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selection.contains(photo.id) ? .isSelected : [])
-        } else {
-            NavigationLink(value: photo.id) {
-                cellImage(photo, selected: false)
-            }
-            .buttonStyle(.plain)
+        } content: {
+            cellImage(photo, selected: selected)
         }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func cellImage(_ photo: PhotoRecord, selected: Bool) -> some View {

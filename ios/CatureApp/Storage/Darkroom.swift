@@ -236,6 +236,66 @@ final class Darkroom: ObservableObject {
         return RenderOutcome(fullSize: (Int(full.width.rounded()), Int(full.height.rounded())), sharpness: sharp, hash: hash, fusionNote: note)
     }
 
+    // MARK: Original look
+
+    /// The same capture with no film look and no adjustments. The framing (crop, straighten, turns) is kept,
+    /// so the picture does not jump when the library swaps between the two.
+    nonisolated static func originalLookSnapshot(_ snap: PhotoSnapshot) -> PhotoSnapshot {
+        var plain = snap
+        plain.profile = .neutral
+        var edits = EditParameters()
+        edits.crop = snap.edits.crop
+        plain.edits = edits
+        return plain
+    }
+
+    /// Identifies the framing an original-look render was made for (stable across launches).
+    nonisolated static func originalLookKey(_ crop: CropParameters) -> String {
+        let c = crop.sanitized
+        let parts: [Double] = [c.x, c.y, c.width, c.height, c.straighten, Double(c.quarterTurns),
+                               c.flipHorizontal ? 1 : 0, c.flipVertical ? 1 : 0, c.perspectiveH, c.perspectiveV]
+        var hash: UInt64 = 0xcbf29ce484222325
+        for value in parts {
+            var bits = Int64((value * 10_000).rounded()).littleEndian
+            withUnsafeBytes(of: &bits) { for byte in $0 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 } }
+        }
+        return String(hash, radix: 36)
+    }
+
+    func originalLookURL(_ photo: PhotoRecord, thumb: Bool) -> URL {
+        store.originalLookURL(photo.id, key: Darkroom.originalLookKey(photo.edits.crop), thumb: thumb)
+    }
+
+    /// Renders the original-look preview and thumbnail. Runs on the render queue.
+    @discardableResult
+    nonisolated static func renderOriginalLook(_ snap: PhotoSnapshot, store: PhotoStore) -> Bool {
+        let plain = originalLookSnapshot(snap)
+        let engine = DevelopEngine.shared
+        guard let (scene, _) = try? engine.loadScene(plain.source.source, maxLongEdge: 2048, noiseReduction: plain.edits.noiseReduction) else { return false }
+        var options = LookRenderer.Options()
+        options.seedID = plain.id.uuidString
+        let rendered = LookRenderer.shared.render(scene, look: ResolvedLook(profile: plain.profile, edits: plain.edits), options: options)
+        guard let cg = RenderContext.shared.cgImage(rendered, colorSpace: RenderContext.displayP3) else { return false }
+        let key = originalLookKey(plain.edits.crop)
+        store.purgeOriginalLooks(for: plain.id, keeping: nil)
+        guard let preview = try? engine.encode(cg, format: .jpeg, quality: 0.9) else { return false }
+        store.write(preview, to: store.originalLookURL(plain.id, key: key, thumb: false))
+        if let small = engine.thumbnailData(cg, longEdge: 480) { store.write(small, to: store.originalLookURL(plain.id, key: key, thumb: true)) }
+        return true
+    }
+
+    /// The photograph as it was captured, before any look. Cached on disk after the first request.
+    func originalLookImage(for photo: PhotoRecord, thumb: Bool) async -> UIImage? {
+        let url = originalLookURL(photo, thumb: thumb)
+        if let cached = await RenderLoader.image(at: url) { return cached }
+        let snap = snapshot(photo)
+        let store = self.store
+        let made: Bool = await withCheckedContinuation { continuation in
+            renderQueue.async { continuation.resume(returning: Darkroom.renderOriginalLook(snap, store: store)) }
+        }
+        return made ? await RenderLoader.image(at: url) : nil
+    }
+
     // MARK: Editing
 
     /// Commits a new look. The original file is untouched; only parameters change.

@@ -71,6 +71,24 @@ final class PhotoStore {
                 try? fm.removeItem(at: dir.appendingPathComponent(item))
             }
         }
+        // A photograph that is going away takes its "original look" renders with it.
+        if version == nil { purgeOriginalLooks(for: id, keeping: nil) }
+    }
+
+    /// The capture without any film look or adjustment, framed like the current edit (`key` identifies the framing).
+    func originalLookURL(_ id: UUID, key: String, thumb: Bool) -> URL {
+        (thumb ? thumbs : previews).appendingPathComponent("\(id.uuidString)_o\(key).jpg")
+    }
+
+    func purgeOriginalLooks(for id: UUID, keeping key: String?) {
+        let prefix = id.uuidString + "_o"
+        for dir in [previews, thumbs] {
+            guard let items = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
+            for item in items where item.hasPrefix(prefix) {
+                if let key, item == "\(prefix)\(key).jpg" { continue }
+                try? fm.removeItem(at: dir.appendingPathComponent(item))
+            }
+        }
     }
 
     func folderSize(_ url: URL) -> Int64 {

@@ -69,6 +69,30 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(darkroom.store.exists(darkroom.thumbURL(photo)))
     }
 
+    func testOriginalLookDropsTheFilmAndEditsButKeepsTheFraming() throws {
+        var edits = EditParameters()
+        edits.exposure = 1.5
+        edits.crop = CropParameters(x: 0.25, y: 0, width: 0.5, height: 1)
+        let photo = try darkroom.ingest(try capture(), profile: ProfileLibrary.defaultProfile, edits: edits, roll: nil)
+        let plain = Darkroom.originalLookSnapshot(darkroom.snapshot(photo))
+        XCTAssertEqual(plain.profile.id, FilmProfile.neutral.id)
+        XCTAssertEqual(plain.edits.exposure, 0)
+        XCTAssertEqual(plain.edits.crop, edits.crop.sanitized)
+
+        XCTAssertTrue(Darkroom.renderOriginalLook(darkroom.snapshot(photo), store: darkroom.store))
+        let preview = darkroom.originalLookURL(photo, thumb: false)
+        XCTAssertTrue(darkroom.store.exists(preview))
+        XCTAssertTrue(darkroom.store.exists(darkroom.originalLookURL(photo, thumb: true)))
+        XCTAssertNotEqual(preview, darkroom.previewURL(photo))
+        let image = try XCTUnwrap(UIImage(contentsOfFile: preview.path))
+        XCTAssertEqual(image.size.width * image.scale, 32, accuracy: 1)   // half of the 64 px wide capture
+
+        // A different framing gets its own file; deleting the photograph removes them all.
+        XCTAssertNotEqual(Darkroom.originalLookKey(edits.crop), Darkroom.originalLookKey(.identity))
+        darkroom.delete([photo])
+        XCTAssertFalse(darkroom.store.exists(preview))
+    }
+
     func testRollHidesFramesUntilItIsFinished() throws {
         let roll = FilmRollRecord(name: "Test", profileID: "neg.portrait400", length: .twelve, policy: .whenRollCompletes)
         darkroom.context.insert(roll)

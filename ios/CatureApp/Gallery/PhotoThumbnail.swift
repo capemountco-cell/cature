@@ -59,3 +59,96 @@ struct PhotoThumbnail: View {
         }
     }
 }
+
+/// Touch-and-hold that reports `true` only while the finger stays down after the hold has been recognised.
+struct HoldToReveal: ViewModifier {
+    @GestureState private var held = false
+    let onChange: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.3, maximumDistance: 12)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .updating($held) { value, state, _ in
+                        if case .second(true, _) = value { state = true }
+                    }
+            )
+            .onChange(of: held) { _, now in onChange(now) }
+    }
+}
+
+extension View {
+    func holdToReveal(_ onChange: @escaping (Bool) -> Void) -> some View { modifier(HoldToReveal(onChange: onChange)) }
+}
+
+/// Small frosted marker shown while the original look is on screen.
+struct OriginalLookBadge: View {
+    var loading = false
+    var body: some View {
+        HStack(spacing: 6) {
+            if loading { ProgressView().tint(Theme.text).scaleEffect(0.7) }
+            Text("Original").font(Theme.label(11, weight: .bold)).foregroundStyle(Theme.text)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+/// A library tile. A tap opens (or selects) the photograph; touch and hold shows it as it was captured,
+/// without the film look or any adjustment, for as long as the finger stays down.
+struct LibraryTile<Content: View>: View {
+    let photo: PhotoRecord
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @EnvironmentObject private var darkroom: Darkroom
+    @State private var holding = false
+    @State private var pinned = false          // VoiceOver / Switch Control toggle
+    @State private var swallowTap = false
+    @State private var original: UIImage?
+
+    private var revealing: Bool { holding || pinned }
+
+    var body: some View {
+        Button {
+            if swallowTap { swallowTap = false; return }
+            action()
+        } label: {
+            content()
+                .overlay {
+                    if revealing, let original {
+                        Image(uiImage: original).resizable().scaledToFill()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                            .transition(.opacity)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if revealing { OriginalLookBadge(loading: original == nil).padding(8).transition(.opacity) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .animation(.easeOut(duration: 0.15), value: revealing)
+                .animation(.easeOut(duration: 0.15), value: original != nil)
+        }
+        .buttonStyle(.plain)
+        .holdToReveal { now in
+            holding = now
+            if now {
+                swallowTap = true
+                Haptics.tap()
+            } else {
+                // Lifting the finger after a hold must not also open the photograph.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { swallowTap = false }
+            }
+        }
+        .task(id: "\(revealing)#\(darkroom.originalLookURL(photo, thumb: true).lastPathComponent)") {
+            guard revealing else { return }
+            original = await darkroom.originalLookImage(for: photo, thumb: true)
+        }
+        .accessibilityHint("Touch and hold to see the photograph without its look.")
+        .accessibilityAction(named: pinned ? "Show developed look" : "Show original look") { pinned.toggle() }
+        .accessibilityValue(revealing ? "Showing original" : "")
+    }
+}
