@@ -63,8 +63,10 @@ final class CatureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settingsButton"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["albumsButton"].exists)
         XCTAssertTrue(app.buttons["rollsButton"].exists)
-        app.buttons["dial.back"].tap()
-        XCTAssertTrue(app.buttons["dial.tools"].waitForExistence(timeout: 10))
+        // The groups stay on the dial, so moving to another is one tap.
+        app.buttons["dial.tools"].tap()
+        XCTAssertTrue(app.buttons["captureModeButton"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["settingsButton"].exists)
     }
 
     func testLibraryOpensAndCloses() {
