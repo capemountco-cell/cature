@@ -9,6 +9,11 @@ private enum GalleryFilter: Hashable {
     case roll(UUID)
 }
 
+/// A photograph opened from a grid, to drive `.fullScreenCover(item:)`.
+struct OpenedPhoto: Identifiable {
+    let id: UUID
+}
+
 /// Wrapper so a selection of photographs can drive `.sheet(item:)`.
 struct PhotoSelection: Identifiable {
     let id = UUID()
@@ -24,7 +29,7 @@ struct GalleryScreen: View {
     @Query(sort: \FilmRollRecord.createdAt, order: .reverse) private var rolls: [FilmRollRecord]
 
     @State private var filter: GalleryFilter = .all
-    @State private var path: [UUID] = []
+    @State private var opened: OpenedPhoto?
     @State private var selection: Set<UUID> = []
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
@@ -44,7 +49,7 @@ struct GalleryScreen: View {
     private let gutter = Color(hex: 0x1E1E20)
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             ZStack {
                 Theme.background.ignoresSafeArea()
                 content
@@ -59,13 +64,16 @@ struct GalleryScreen: View {
             .overlay(alignment: .top) {
                 if importing { ProgressView().tint(Theme.champagne).padding(.top, 8) }
             }
-            .navigationDestination(for: UUID.self) { id in
-                if let photo = photos.first(where: { $0.id == id }) {
-                    PhotoDetailScreen(photo: photo, among: visible)
-                } else {
-                    EmptyState(systemName: "photo", title: "Photograph removed", message: "This photograph is no longer in the library.")
-                        .background(Theme.background)
-                }
+        }
+        // A photograph opens on its own, full screen, over the library: not inside this sheet,
+        // where it was small and had two ways back.
+        .fullScreenCover(item: $opened) { item in
+            if let photo = photos.first(where: { $0.id == item.id }) {
+                PhotoDetailScreen(photo: photo, among: visible)
+            } else {
+                EmptyState(systemName: "photo", title: "Photograph removed", message: "This photograph is no longer in the library.")
+                    .background(Theme.background)
+                    .onTapGesture { opened = nil }
             }
         }
         .tint(Theme.champagne)
@@ -73,8 +81,6 @@ struct GalleryScreen: View {
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
         .presentationBackground(Theme.background)
-        // A photograph needs the room: go to full height.
-        .onChange(of: path) { _, open in if !open.isEmpty { detent = .large } }
         // What is picked belongs to the photographs on show.
         .onChange(of: filter) { _, _ in selection.removeAll() }
         .toast($toast)
@@ -417,7 +423,7 @@ struct GalleryScreen: View {
 
     private func open(_ id: UUID) {
         selection.removeAll()
-        path.append(id)
+        opened = OpenedPhoto(id: id)
     }
 
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {

@@ -3,7 +3,8 @@ import UIKit
 import CatureCore
 
 /// One photograph, full screen: zoom, favourite, edit, export, details.
-/// Swipe left or right (or use the VoiceOver actions) to move through `siblings`.
+/// Swipe left or right (or use the VoiceOver actions) to move through `siblings`; swipe down, or
+/// the back pill, to close. Presented full screen on its own, never inside another sheet.
 struct PhotoDetailScreen: View {
     private let siblings: [PhotoRecord]
     @State private var current: PhotoRecord
@@ -16,6 +17,10 @@ struct PhotoDetailScreen: View {
     @State private var flashText: String?
     @State private var flashToken = 0
     private let pageGap: CGFloat = 14
+    /// Where the back pill goes ("Library", "Roll").
+    private let backLabel: String
+    /// How far the photograph is pulled down to close; it follows the finger and the background fades.
+    @State private var dismissY: CGFloat = 0
     private var photo: PhotoRecord { current }
     @EnvironmentObject private var darkroom: Darkroom
     @Environment(\.dismiss) private var dismiss
@@ -38,8 +43,9 @@ struct PhotoDetailScreen: View {
     private var revealing: Bool { holding || pinnedOriginal }
 
     /// `siblings` is the ordered list the photograph was opened from; leave it empty for a single photograph.
-    init(photo: PhotoRecord, among siblings: [PhotoRecord] = []) {
+    init(photo: PhotoRecord, among siblings: [PhotoRecord] = [], backLabel: String = "Library") {
         self.siblings = siblings
+        self.backLabel = backLabel
         _current = State(initialValue: photo)
     }
 
@@ -144,24 +150,40 @@ struct PhotoDetailScreen: View {
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
+                .opacity(1 - min(dismissY / 400, 0.6))
             if !removed { live }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.background, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .presentationBackground(.clear)
+        .accessibilityAction(.escape) { dismiss() }
+    }
+
+    private func dismissDragChanged(_ dy: CGFloat) { dismissY = max(0, dy) }
+
+    private func dismissDragEnded(_ dy: CGFloat, predicted: CGFloat) {
+        if dy > 120 || predicted > 320 {
+            dismiss()
+        } else {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { dismissY = 0 }
+        }
     }
 
     private var live: some View { sheets(liveContent) }
 
     private var liveContent: some View {
         let url = darkroom.previewURL(photo)
+        let pull = min(dismissY / 300, 1)
         return VStack(spacing: 0) {
             pager
-            caption
-            if siblings.count > 1 {
-                Filmstrip(photos: siblings, currentID: current.id, onPick: { jump(to: $0) }, onStep: { move($0) })
+                .offset(y: dismissY)
+                .scaleEffect(1 - pull * 0.15)
+            Group {
+                caption
+                if siblings.count > 1 {
+                    Filmstrip(photos: siblings, currentID: current.id, onPick: { jump(to: $0) }, onStep: { move($0) })
+                }
+                actionBar
             }
-            actionBar
+            .opacity(1 - pull)
         }
         .task(id: "\(url.path)#\(darkroom.renderTick)") { await load(url) }
         .task(id: "\(current.id)#\(darkroom.renderTick)") { await loadNeighbours() }
@@ -210,7 +232,9 @@ struct PhotoDetailScreen: View {
     private var currentPage: some View {
             ZoomableImage(image: revealing && originalFor == photo.id ? (original ?? image) : image,
                           onDrag: siblings.count > 1 ? { dragChanged($0) } : nil,
-                          onDragEnd: siblings.count > 1 ? { dragEnded($0, predicted: $1) } : nil)
+                          onDragEnd: siblings.count > 1 ? { dragEnded($0, predicted: $1) } : nil,
+                          onPullDown: { dismissDragChanged($0) },
+                          onPullDownEnd: { dismissDragEnded($0, predicted: $1) })
                 .id(photo.id)
                 .transition(.opacity)
                 .holdToReveal { now in
@@ -305,7 +329,7 @@ struct PhotoDetailScreen: View {
             }
             .padding(.horizontal, 12)
             HStack(spacing: 10) {
-                Button { dismiss() } label: { Label("Library", systemImage: "chevron.left") }
+                Button { dismiss() } label: { Label(backLabel, systemImage: "chevron.left") }
                     .buttonStyle(ThumbPillButtonStyle(primary: false))
                     .frame(maxWidth: 140)
                 Button { showEditor = true } label: { Label("Edit", systemImage: "slider.horizontal.3") }
@@ -346,7 +370,11 @@ struct ZoomableImage: View {
     let image: UIImage?
     var onDrag: ((CGFloat) -> Void)? = nil
     var onDragEnd: ((CGFloat, CGFloat) -> Void)? = nil
+    /// A downward drag at normal size: the viewer closes when it is long or quick enough.
+    var onPullDown: ((CGFloat) -> Void)? = nil
+    var onPullDownEnd: ((CGFloat, CGFloat) -> Void)? = nil
     @State private var paging = false
+    @State private var pulling = false
     @State private var scale: CGFloat = 1
     @State private var baseScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -398,8 +426,11 @@ struct ZoomableImage: View {
                 guard scale > 1.01 else {
                     // Decide once per drag whether it is a sideways page turn.
                     let dx = value.translation.width, dy = value.translation.height
-                    if !paging, abs(dx) > abs(dy) { paging = true }
+                    if !paging, !pulling {
+                        if abs(dx) > abs(dy) { paging = true } else if dy > 0, onPullDown != nil { pulling = true }
+                    }
                     if paging { onDrag?(dx) }
+                    if pulling { onPullDown?(dy) }
                     return
                 }
                 let next = CGSize(width: baseOffset.width + value.translation.width, height: baseOffset.height + value.translation.height)
@@ -407,8 +438,10 @@ struct ZoomableImage: View {
             }
             .onEnded { value in
                 baseOffset = offset
-                defer { paging = false }
-                guard scale <= 1.01, paging else { return }
+                defer { paging = false; pulling = false }
+                guard scale <= 1.01 else { return }
+                if pulling { onPullDownEnd?(value.translation.height, value.predictedEndTranslation.height); return }
+                guard paging else { return }
                 onDragEnd?(value.translation.width, value.predictedEndTranslation.width)
             }
     }

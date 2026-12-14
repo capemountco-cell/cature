@@ -104,6 +104,7 @@ struct FilmRollDetailView: View {
     @Query private var photos: [PhotoRecord]
     @State private var confirmDelete = false
     @State private var now = Date()
+    @State private var opened: OpenedPhoto?
 
     init(roll: FilmRollRecord) {
         self.roll = roll
@@ -137,7 +138,7 @@ struct FilmRollDetailView: View {
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
                         ForEach(developed) { photo in
-                            NavigationLink { PhotoDetailScreen(photo: photo, among: developed) } label: {
+                            Button { opened = OpenedPhoto(id: photo.id) } label: {
                                 PhotoThumbnail(photo: photo).aspectRatio(1, contentMode: .fit)
                             }
                             .buttonStyle(.plain)
@@ -158,6 +159,11 @@ struct FilmRollDetailView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 now = Date()
+            }
+        }
+        .fullScreenCover(item: $opened) { item in
+            if let photo = photos.first(where: { $0.id == item.id }) {
+                PhotoDetailScreen(photo: photo, among: photos.filter { $0.isDeveloped(now: now) }, backLabel: "Roll")
             }
         }
         .confirmationDialog("Delete this roll?", isPresented: $confirmDelete, titleVisibility: .visible) {
