@@ -9,12 +9,18 @@ struct MoreSheet: View {
     @GestureState private var pull: CGFloat = 0
 
     var body: some View {
+        // Two states only: fully up, or fully away. The sheet is always in the tree and is moved
+        // well past the bottom edge when closed, so it can never come to rest part-way.
         ZStack(alignment: .bottom) {
-            if app.showMore {
-                scrim.transition(.opacity)
-                panel.transition(reduceMotion ? .opacity : .move(edge: .bottom))
-            }
+            scrim
+                .opacity(app.showMore ? 1 : 0)
+                .allowsHitTesting(app.showMore)
+            panel
+                .offset(y: app.showMore ? max(0, pull) : (reduceMotion ? 0 : 900))
+                .opacity(app.showMore || !reduceMotion ? 1 : 0)
+                .allowsHitTesting(app.showMore)
         }
+        .accessibilityHidden(!app.showMore)
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: app.showMore)
     }
 
@@ -56,17 +62,17 @@ struct MoreSheet: View {
         .background(shape.fill(Color(hex: 0x161616)).ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { shape.stroke(Color.white.opacity(0.18), lineWidth: 1).allowsHitTesting(false) }
         .environment(\.colorScheme, .dark)
-        .offset(y: max(0, pull))
         .gesture(
-            DragGesture(minimumDistance: 8)
+            DragGesture(minimumDistance: 8, coordinateSpace: .global)
                 .updating($pull) { value, state, _ in state = value.translation.height }
                 .onEnded { value in
-                    if value.translation.height > 70 || value.predictedEndTranslation.height > 220 { close() }
+                    // Any real downward swipe closes it; there is no half-way position.
+                    if value.translation.height > 36 || value.predictedEndTranslation.height > 110 { close() }
                 }
         )
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: pull)
         .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
+        .accessibilityAddTraits(app.showMore ? .isModal : [])
         .accessibilityAction(.escape) { close() }
         .accessibilityIdentifier("moreSheet")
     }
