@@ -38,7 +38,10 @@ struct GalleryScreen: View {
     @State private var detent: PresentationDetent = .medium
 
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
-    private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+    /// A contact sheet: edge to edge, 2 pt gaps. The gaps show `gutter` (dark grey, not black), which
+    /// keeps dark photographs apart without an outline round each one.
+    private let columns = [GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2)]
+    private let gutter = Color(hex: 0x1E1E20)
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -162,10 +165,11 @@ struct GalleryScreen: View {
                                 .font(Theme.body(14)).foregroundStyle(Theme.secondary)
                                 .padding(.top, 60)
                         } else {
-                            LazyVGrid(columns: columns, spacing: 6) {
+                            LazyVGrid(columns: columns, spacing: 2) {
                                 ForEach(visible) { photo in cell(photo) }
                             }
-                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(gutter)
                         }
                     }
                     .padding(.top, 6)
@@ -335,11 +339,12 @@ struct GalleryScreen: View {
                         .padding(6)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            // A hairline edge so dark photographs don't run together; the white ring marks a pick.
+            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+            // No outline: the grey gutter separates photographs. A white ring inside the edge marks a pick.
             .overlay {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(selected ? Color.white : Color.white.opacity(0.14), lineWidth: selected ? 3 : 1)
+                if selected {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.white, lineWidth: 3)
+                }
             }
     }
 
