@@ -293,7 +293,7 @@ struct MembersSheet: View {
                     Text("Members").font(Theme.title(26)).foregroundStyle(Theme.text)
                     ForEach(model.members) { member in
                         HStack(spacing: 12) {
-                            Image(systemName: "person.crop.circle.fill").font(.system(size: 30)).foregroundStyle(Theme.champagne)
+                            AvatarView(path: member.userID == backend.userID ? backend.avatarPath : model.profiles[member.userID]?.avatarPath)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(model.name(of: member.userID)).font(Theme.body(16, weight: .medium)).foregroundStyle(Theme.text)
                                 Text(member.isOwner ? "Owner" : "Member").font(Theme.body(12)).foregroundStyle(Theme.secondary)
@@ -498,6 +498,8 @@ struct SharedPhotoViewer: View {
     let photo: SharedPhotoRow
     let uploader: String
     let canDelete: Bool
+    /// Shown to the album's owner: use this photograph as the album's cover.
+    var canSetCover = false
     let onClose: (Bool) -> Void
     @EnvironmentObject private var backend: Backend
     @Environment(\.dismiss) private var dismiss
@@ -530,6 +532,10 @@ struct SharedPhotoViewer: View {
                 if let message { NoticeText(text: message, color: Theme.champagne) }
                 Button { save() } label: { Label("Save to my library", systemImage: "square.and.arrow.down") }
                     .buttonStyle(SharePillStyle())
+                if canSetCover {
+                    Button { useAsCover() } label: { Label("Use as album cover", systemImage: "rectangle.portrait.on.rectangle.portrait") }
+                        .buttonStyle(SharePillStyle(kind: .secondary, height: 56))
+                }
                 HStack(spacing: 10) {
                     if canDelete {
                         Button { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
@@ -568,6 +574,18 @@ struct SharedPhotoViewer: View {
         }
     }
 
+    private func useAsCover() {
+        busy = true; message = nil
+        Task {
+            do {
+                try await backend.setCover(albumID: photo.albumID, from: photo)
+                Haptics.success()
+                message = "This is now the album's cover."
+            } catch let e { message = BackendErrorText.describe(e) }
+            busy = false
+        }
+    }
+
     private func delete() {
         busy = true; message = nil
         Task {
@@ -578,5 +596,64 @@ struct SharedPhotoViewer: View {
             } catch let e { message = BackendErrorText.describe(e) }
             busy = false
         }
+    }
+}
+
+// MARK: - Choose one photograph
+
+/// Picks a single developed photograph from the library (album cover, profile picture).
+struct SinglePhotoPickerSheet: View {
+    let title: String
+    let explanation: String
+    let actionTitle: String
+    let onPick: (PhotoRecord) -> Void
+    @EnvironmentObject private var backend: Backend
+    @Environment(\.dismiss) private var dismiss
+    @State private var photos: [PhotoRecord] = []
+    @State private var selected: UUID?
+
+    var body: some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            if photos.isEmpty {
+                EmptyState(systemName: "photo.on.rectangle", title: "Your library is empty",
+                           message: "Take or import a photograph first. Film-roll frames appear here once they're developed.")
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(title).font(Theme.title(26)).foregroundStyle(Theme.text)
+                        Text(explanation).font(Theme.body(13)).foregroundStyle(Theme.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 3)], spacing: 3) {
+                            ForEach(photos, id: \.id) { photo in
+                                LibraryPickerCell(url: backend.darkroom.thumbURL(photo), selected: selected == photo.id) {
+                                    selected = selected == photo.id ? nil : photo.id
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            BottomActions {
+                Button(actionTitle) {
+                    guard let photo = photos.first(where: { $0.id == selected }) else { return }
+                    Haptics.success()
+                    onPick(photo)
+                    dismiss()
+                }
+                .buttonStyle(SharePillStyle())
+                .disabled(selected == nil)
+                Button("Cancel") { dismiss() }.buttonStyle(SharePillStyle(kind: .secondary, height: 56))
+            }
+        }
+        .onAppear {
+            let descriptor = FetchDescriptor<PhotoRecord>(sortBy: [SortDescriptor(\PhotoRecord.capturedAt, order: .reverse)])
+            let all = (try? backend.darkroom.context.fetch(descriptor)) ?? []
+            photos = all.filter { $0.isDeveloped() }
+        }
+        .presentationDetents([.large])
+        .preferredColorScheme(.dark)
     }
 }

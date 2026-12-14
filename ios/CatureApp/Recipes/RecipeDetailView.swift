@@ -9,7 +9,11 @@ struct RecipeDetailView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var camera: CameraModel
     @EnvironmentObject private var darkroom: Darkroom
+    @EnvironmentObject private var backend: Backend
     @Environment(\.dismiss) private var dismiss
+    /// A short server link, made on request while signed in.
+    @State private var cloudURL: URL?
+    @State private var linkBusy = false
     @State private var showQR = false
     @State private var shareItems: [Any] = []
     @State private var showShare = false
@@ -40,11 +44,14 @@ struct RecipeDetailView: View {
                     .buttonStyle(PrimaryButtonStyle())
 
                     HStack(spacing: 10) {
-                        Button("QR code") { showQR = true }.buttonStyle(SecondaryButtonStyle())
-                        Button("Share link") {
-                            if let url = shareURL { shareItems = [url.absoluteString]; showShare = true } else { message = "This recipe is too large to share as a link. Share it as a file instead." }
-                        }.buttonStyle(SecondaryButtonStyle())
+                        Button("QR code") { showQRCode() }.buttonStyle(SecondaryButtonStyle())
+                        Button(linkBusy ? "Making link…" : "Share a link") { shareLink() }.buttonStyle(SecondaryButtonStyle())
                         Button("File") { shareFile() }.buttonStyle(SecondaryButtonStyle())
+                    }
+                    .disabled(linkBusy)
+                    if backend.isConfigured && backend.isSignedIn {
+                        Text("Signed in: the link is short and stays up to date. Whoever opens it needs to be signed in to Cature too. The QR code and the file work for anyone, offline.")
+                            .font(Theme.body(12)).foregroundStyle(Theme.secondary)
                     }
                     if record == nil {
                         Button("Save a copy to My recipes") {
@@ -107,15 +114,52 @@ struct RecipeDetailView: View {
     private var qrSheet: some View {
         VStack(spacing: 14) {
             Text(recipe.name).font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.text)
-            if let url = shareURL {
+            if let url = shareURL ?? cloudURL {
                 QRCodeView(text: url.absoluteString).frame(width: 240, height: 240)
-                Text("Scan with Cature: Looks → Recipes → Scan QR.").font(Theme.body(13)).foregroundStyle(Theme.secondary)
+                Text(shareURL == nil ? "Scan with Cature while signed in: Looks → Recipes → Scan QR."
+                                     : "Scan with Cature: Looks → Recipes → Scan QR.")
+                    .font(Theme.body(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
             } else {
                 Text("This recipe is too large for a QR code. Share it as a file instead.")
                     .font(Theme.body(14)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
             }
         }
         .padding(24)
+    }
+
+    private var canUseServerLinks: Bool { backend.isConfigured && backend.isSignedIn }
+
+    /// Signed in: publish the recipe and share a short link. Otherwise the whole recipe travels inside the link.
+    private func shareLink() {
+        guard canUseServerLinks else {
+            if let url = shareURL { shareItems = [url.absoluteString]; showShare = true }
+            else { message = "This recipe is too large to share as a link. Share it as a file, or sign in to share a short link." }
+            return
+        }
+        linkBusy = true
+        Task {
+            do {
+                let url = try await backend.shareLink(for: recipe, record: record)
+                cloudURL = url
+                shareItems = [url.absoluteString]; showShare = true
+            } catch let e {
+                // The offline form still works when the server can't be reached.
+                if let url = shareURL { shareItems = [url.absoluteString]; showShare = true }
+                else { message = BackendErrorText.describe(e) }
+            }
+            linkBusy = false
+        }
+    }
+
+    /// The QR code carries the whole recipe when it fits; a large recipe needs a short server link.
+    private func showQRCode() {
+        guard shareURL == nil, cloudURL == nil, canUseServerLinks else { showQR = true; return }
+        linkBusy = true
+        Task {
+            do { cloudURL = try await backend.shareLink(for: recipe, record: record) } catch let e { message = BackendErrorText.describe(e) }
+            linkBusy = false
+            showQR = true
+        }
     }
 
     private func shareFile() {

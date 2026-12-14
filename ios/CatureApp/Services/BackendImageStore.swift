@@ -53,13 +53,21 @@ final class RemoteImageStore {
     private func cost(_ image: UIImage) -> Int { Int(image.size.width * image.size.height * image.scale * image.scale * 4) }
 }
 
-/// Shows a picture from the shared bucket, downloading it with the signed-in user's session.
+/// Shows a picture from one of the private buckets, downloading it with the signed-in user's session.
+/// `version` is only part of the cache key: pass something that changes when a file is replaced in place.
 struct RemoteImage: View {
     let path: String
     var fill = true
+    var bucket = Backend.sharedBucket
+    var version: String?
     @EnvironmentObject private var backend: Backend
     @State private var image: UIImage?
     @State private var failed = false
+
+    private var cacheKey: String {
+        if bucket == Backend.sharedBucket && version == nil { return path }
+        return bucket + ":" + path + "#" + (version ?? "")
+    }
 
     var body: some View {
         ZStack {
@@ -71,22 +79,67 @@ struct RemoteImage: View {
             } else if failed {
                 Image(systemName: "exclamationmark.triangle")
                     .foregroundStyle(Theme.secondary)
-                    .accessibilityLabel("Couldn't load this photograph")
+                    .accessibilityLabel("Couldn't load this picture")
             } else {
                 ProgressView().tint(Theme.secondary)
             }
         }
-        .task(id: path) { await load() }
+        .task(id: cacheKey) { await load() }
     }
 
     private func load() async {
-        if let hit = RemoteImageStore.shared.cached(path) { image = hit; failed = false; return }
+        let key = cacheKey
+        if let hit = RemoteImageStore.shared.cached(key) { image = hit; failed = false; return }
         image = nil; failed = false
         do {
-            let data = try await backend.download(path: path)
-            if let made = RemoteImageStore.shared.store(data, for: path) { image = made } else { failed = true }
+            let data = try await backend.download(path: path, bucket: bucket)
+            if let made = RemoteImageStore.shared.store(data, for: key) { image = made } else { failed = true }
         } catch {
             if !Task.isCancelled { failed = true }
         }
+    }
+}
+
+/// A member's picture, or a neutral placeholder when they haven't set one.
+struct AvatarView: View {
+    let path: String?
+    var size: CGFloat = 36
+
+    var body: some View {
+        Group {
+            if let path, !path.isEmpty {
+                RemoteImage(path: path, bucket: Backend.avatarsBucket)
+            } else {
+                ZStack {
+                    Theme.raised
+                    Image(systemName: "person.fill").font(.system(size: size * 0.45)).foregroundStyle(Theme.champagne)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+/// An album's cover, or the film icon when it has none.
+struct AlbumCoverView: View {
+    let album: AlbumRow
+    var size: CGFloat = 52
+
+    var body: some View {
+        Group {
+            if let path = album.coverPath, !path.isEmpty {
+                RemoteImage(path: path, bucket: Backend.coversBucket, version: album.coverVersion)
+            } else {
+                ZStack {
+                    Theme.raised
+                    Image(systemName: album.isArchived ? "archivebox" : "film.stack").foregroundStyle(Theme.champagne)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityHidden(true)
     }
 }

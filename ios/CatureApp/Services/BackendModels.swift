@@ -12,6 +12,7 @@ struct AlbumRow: Codable, Identifiable, Equatable, Hashable {
     var revealAt: Date?
     var archivedAt: Date?
     var createdAt: Date?
+    var updatedAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case id, title
@@ -20,7 +21,11 @@ struct AlbumRow: Codable, Identifiable, Equatable, Hashable {
         case revealAt = "reveal_at"
         case archivedAt = "archived_at"
         case createdAt = "created_at"
+        case updatedAt = "updated_at"
     }
+
+    /// Changes whenever the album row changes, so a replaced cover (same path) is fetched again.
+    var coverVersion: String { String(Int((updatedAt ?? createdAt ?? .distantPast).timeIntervalSince1970)) }
 
     var isArchived: Bool { archivedAt != nil }
     var isRevealed: Bool { SessionRules.isRevealed(revealAt: revealAt) }
@@ -166,6 +171,30 @@ struct CreatedInvitation: Decodable, Equatable, Identifiable {
     }
 
     var id: UUID { inviteID }
+}
+
+/// Short recipe links: `cature://recipe?c=<32 hex characters>`. The code is looked up on the server;
+/// the longer `?d=` form (the whole recipe inside the link) still works offline and without an account.
+enum RecipeShareLink {
+    static func isValid(code: String) -> Bool {
+        (16...43).contains(code.count) && code.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+    }
+
+    static func url(code: String) -> URL? {
+        guard isValid(code: code) else { return nil }
+        var c = URLComponents()
+        c.scheme = RecipeCodec.linkScheme
+        c.host = RecipeCodec.linkHost
+        c.queryItems = [URLQueryItem(name: "c", value: code)]
+        return c.url
+    }
+
+    static func code(from url: URL) -> String? {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false), c.scheme?.lowercased() == RecipeCodec.linkScheme,
+              c.host?.lowercased() == RecipeCodec.linkHost,
+              let code = c.queryItems?.first(where: { $0.name == "c" })?.value, isValid(code: code) else { return nil }
+        return code
+    }
 }
 
 /// The album and timed session whose captures are being shared right now.

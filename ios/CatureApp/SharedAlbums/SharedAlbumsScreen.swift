@@ -194,11 +194,7 @@ private struct AlbumRowView: View {
         let counts = backend.uploadCounts(albumID: album.id)
         let members = backend.memberCounts[album.id] ?? 1
         HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(Theme.raised)
-                Image(systemName: album.isArchived ? "archivebox" : "film.stack").foregroundStyle(Theme.champagne)
-            }
-            .frame(width: 52, height: 52)
+            AlbumCoverView(album: album)
             VStack(alignment: .leading, spacing: 4) {
                 Text(album.title).font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
                 Text(subtitle(members: members)).font(Theme.body(13)).foregroundStyle(Theme.secondary)

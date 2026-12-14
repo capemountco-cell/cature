@@ -8,7 +8,7 @@ struct AlbumDetailScreen: View {
     @StateObject private var model: AlbumDetailModel
 
     private enum Sheet: String, Identifiable {
-        case session, invite, members, reveal, picker, more
+        case session, invite, members, reveal, picker, cover, more
         var id: String { rawValue }
     }
 
@@ -48,7 +48,8 @@ struct AlbumDetailScreen: View {
         .onChange(of: model.error) { _, new in if let new { toast = new; model.error = nil } }
         .sheet(item: $sheet) { which in sheetView(which).environmentObject(backend) }
         .fullScreenCover(item: $viewing) { photo in
-            SharedPhotoViewer(photo: photo, uploader: model.name(of: photo.uploaderID), canDelete: model.canDelete(photo)) { deleted in
+            SharedPhotoViewer(photo: photo, uploader: model.name(of: photo.uploaderID), canDelete: model.canDelete(photo),
+                              canSetCover: model.isOwner && model.album?.isArchived == false) { deleted in
                 if deleted { Task { await model.load() } }
             }
             .environmentObject(backend)
@@ -260,6 +261,12 @@ struct AlbumDetailScreen: View {
             LibraryPickerSheet(albumID: model.albumID) { count in
                 toast = count == 1 ? "1 photograph queued" : "\(count) photographs queued"
             }
+        case .cover:
+            SinglePhotoPickerSheet(title: "Album cover",
+                                   explanation: "A small copy of the photograph is uploaded as the cover, without location data. To use a photograph that's already in the album, open it and choose Use as album cover.",
+                                   actionTitle: "Use as cover") { photo in
+                perform("Cover updated") { try await backend.setCover(albumID: model.albumID, fromLibrary: photo) }
+            }
         case .more:
             moreSheet
         }
@@ -273,13 +280,22 @@ struct AlbumDetailScreen: View {
     private var moreSheet: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
-            VStack(spacing: 10) {
-                Spacer(minLength: 8)
+            ScrollView {
+              VStack(spacing: 10) {
                 Button { later(.members) } label: { Label("Members", systemImage: "person.2") }
                     .buttonStyle(SharePillStyle(kind: .secondary, height: 60))
                 if model.isOwner {
                     Button { later(.reveal) } label: { Label("Reveal time", systemImage: "hourglass") }
                         .buttonStyle(SharePillStyle(kind: .secondary, height: 60))
+                    Button { later(.cover) } label: { Label("Cover from my library", systemImage: "photo") }
+                        .buttonStyle(SharePillStyle(kind: .secondary, height: 60))
+                    if model.album?.coverPath != nil {
+                        Button {
+                            sheet = nil
+                            perform("Cover removed") { try await backend.removeCover(albumID: model.albumID) }
+                        } label: { Label("Remove cover", systemImage: "xmark.rectangle") }
+                            .buttonStyle(SharePillStyle(kind: .secondary, height: 60))
+                    }
                     Button {
                         sheet = nil
                         newTitle = model.album?.title ?? ""
@@ -307,8 +323,10 @@ struct AlbumDetailScreen: View {
                 }
                 Button("Close") { sheet = nil }
                     .buttonStyle(SharePillStyle(kind: .secondary, height: 60))
+              }
+              .padding(16)
             }
-            .padding(16)
+            .defaultScrollAnchor(.bottom)
         }
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)

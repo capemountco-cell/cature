@@ -23,6 +23,7 @@ final class Backend: ObservableObject {
     @Published private(set) var userEmail: String?
     @Published private(set) var userID: UUID?
     @Published private(set) var displayName = ""
+    @Published private(set) var avatarPath: String?
     @Published private(set) var activeSharing: ActiveSharing?
     @Published private(set) var albums: [AlbumRow] = []
     @Published private(set) var memberCounts: [UUID: Int] = [:]
@@ -36,6 +37,15 @@ final class Backend: ObservableObject {
     var isConfigured: Bool { client != nil }
 
     static let sharedBucket = "cature-shared"
+    static let coversBucket = "cature-covers"
+    static let avatarsBucket = "cature-avatars"
+    private let endpoint: (url: URL, key: String)?
+    private let uploader = BackgroundUploader.shared
+    private var queueDirty = false
+    private var reconciling = false
+    private var preparingJobID: UUID?
+    private var startedAt: [UUID: Date] = [:]
+    private let maxInFlight = 4
     private static let sharingKey = "cature.activeSharing"
     private let monitor = NWPathMonitor()
     private var authTask: Task<Void, Never>?
@@ -48,7 +58,8 @@ final class Backend: ObservableObject {
     init(darkroom: Darkroom, settings: AppSettings) {
         self.darkroom = darkroom
         self.settings = settings
-        client = Backend.makeClient()
+        endpoint = Backend.configuration()
+        client = endpoint.map { SupabaseClient(supabaseURL: $0.url, supabaseKey: $0.key) }
         displayName = settings.displayName
 
         if let data = UserDefaults.standard.data(forKey: Backend.sharingKey),
@@ -78,9 +89,14 @@ final class Backend: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
+        // Background transfers report here; `drain` lets the album rows be written before the
+        // system is told that a background wake-up has been dealt with.
+        uploader.activate()
+        uploader.onEvent = { [weak self] in Task { @MainActor in self?.kickQueue() } }
+        uploader.drain = { [weak self] in await self?.reconcileUploads() }
     }
 
-    private static func makeClient() -> SupabaseClient? {
+    private static func configuration() -> (url: URL, key: String)? {
         func value(_ key: String) -> String? {
             guard let s = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -88,7 +104,7 @@ final class Backend: ObservableObject {
         }
         guard let urlText = value("SupabaseURL"), let key = value("SupabasePublishableKey"),
               let url = URL(string: urlText), url.scheme == "https", url.host != nil else { return nil }
-        return SupabaseClient(supabaseURL: url, supabaseKey: key)
+        return (url, key)
     }
 
     // MARK: Plumbing
@@ -148,10 +164,18 @@ final class Backend: ObservableObject {
         isSignedIn = false
         userID = nil
         userEmail = nil
+        avatarPath = nil
         albums = []
         memberCounts = [:]
         setSharing(nil)
         queueTask?.cancel(); queueTask = nil
+        // Nothing is sent for an account that is no longer signed in on this device.
+        // The jobs stay queued and are rendered again after the next sign-in.
+        uploader.removeAll()
+        startedAt = [:]
+        for job in allJobs() where job.status == "uploading" { job.status = "pending" }
+        try? darkroom.context.save()
+        uploadRevision &+= 1
     }
 
     private var signInWorkRunning = false
@@ -166,9 +190,13 @@ final class Backend: ObservableObject {
         kickQueue()
     }
 
+    /// Marks accounts that Cature itself created, so deleting the account can also remove the sign-in.
+    /// It is only applied when the address has no account yet.
+    private static let newAccountMetadata: [String: AnyJSON] = ["created_in": .string("cature")]
+
     /// Emails a 6-digit sign-in code (creates the account if it doesn't exist).
     func sendCode(email: String) async throws {
-        try await requireClient().auth.signInWithOTP(email: email, shouldCreateUser: true)
+        try await requireClient().auth.signInWithOTP(email: email, shouldCreateUser: true, data: Backend.newAccountMetadata)
     }
 
     func verify(email: String, code: String, type: EmailOTPType = .email) async throws {
@@ -181,7 +209,7 @@ final class Backend: ObservableObject {
 
     /// Returns true when the address still has to be confirmed with the emailed code.
     func signUp(email: String, password: String) async throws -> Bool {
-        let response = try await requireClient().auth.signUp(email: email, password: password)
+        let response = try await requireClient().auth.signUp(email: email, password: password, data: Backend.newAccountMetadata)
         if case .session = response { return false }
         return true
     }
@@ -192,14 +220,20 @@ final class Backend: ObservableObject {
     }
 
     /// Deletes all of the user's Cature data on the server, then signs out on this device.
-    func deleteAccount() async throws {
+    /// Returns true when the sign-in identity itself was deleted too (accounts that Cature created).
+    @discardableResult
+    func deleteAccount() async throws -> Bool {
         _ = try requireUser()
         struct Body: Encodable { let action = "delete"; let confirm = "DELETE" }
-        _ = try await invoke("cature-account", body: Body())
+        struct Reply: Decodable { let auth_user_deleted: Bool? }
+        let data = try await invoke("cature-account", body: Body())
+        let identityDeleted = (try? JSONDecoder().decode(Reply.self, from: data))?.auth_user_deleted ?? false
+        uploader.removeAll()
         for job in allJobs() { darkroom.context.delete(job) }
         try? darkroom.context.save()
         uploadRevision &+= 1
         await signOut()
+        return identityDeleted
     }
 
     @discardableResult
@@ -209,6 +243,7 @@ final class Backend: ObservableObject {
         if !trimmed.isEmpty { params["display_name"] = String(trimmed.prefix(40)) }
         let row = try BackendCoding.one(ProfileRow.self, from: try await rpc("cature_ensure_profile", params))
         displayName = row.displayName
+        avatarPath = row.avatarPath
         if settings.displayName != row.displayName { settings.displayName = row.displayName }
         return row
     }
@@ -341,8 +376,8 @@ final class Backend: ObservableObject {
         RemoteImageStore.shared.forget(paths)
     }
 
-    func download(path: String) async throws -> Data {
-        try await requireClient().storage.from(Backend.sharedBucket).download(path: path)
+    func download(path: String, bucket: String = Backend.sharedBucket) async throws -> Data {
+        try await requireClient().storage.from(bucket).download(path: path)
     }
 
     /// Copies a shared photograph into the local library as an imported picture.
@@ -509,6 +544,7 @@ final class Backend: ObservableObject {
     /// Retrying is an explicit choice, so the photographs are sent as ordinary additions to the album.
     func retryFailedUploads(albumID: UUID) {
         for job in allJobs() where job.albumID == albumID && job.status == "failed" {
+            uploader.remove(jobID: job.id)
             job.status = "pending"; job.attempts = 0; job.lastError = nil; job.sessionID = nil
             retryAfter[job.id] = nil
         }
@@ -519,26 +555,36 @@ final class Backend: ObservableObject {
 
     func discardUploads(albumID: UUID, onlyFailed: Bool = true) {
         for job in allJobs() where job.albumID == albumID && (!onlyFailed || job.status == "failed") {
+            uploader.remove(jobID: job.id)
             darkroom.context.delete(job)
         }
         try? darkroom.context.save()
         uploadRevision &+= 1
     }
 
+    /// Moves the queue along. Safe to call at any time; a call made while the queue is already
+    /// running makes it take one more pass when it finishes.
     func kickQueue() {
-        guard queueTask == nil, isConfigured, isSignedIn, isOnline else { return }
+        guard isConfigured, isSignedIn else { return }
+        if queueTask != nil { queueDirty = true; return }
         queueTask = Task { [weak self] in
-            await self?.runQueue()
+            repeat {
+                self?.queueDirty = false
+                await self?.runQueue()
+            } while self?.queueDirty == true && !Task.isCancelled
             self?.queueTask = nil
         }
     }
 
     private func runQueue() async {
+        await reconcileUploads()
         while !Task.isCancelled, isSignedIn, isOnline {
+            let jobs = allJobs()
+            guard jobs.filter({ $0.status == "uploading" }).count < maxInFlight else { return }
             let now = Date()
-            let waiting = allJobs().filter { $0.status == "pending" || $0.status == "uploading" }.sorted { $0.createdAt < $1.createdAt }
+            let waiting = jobs.filter { $0.status == "pending" }.sorted { $0.createdAt < $1.createdAt }
             guard let job = waiting.first(where: { (retryAfter[$0.id] ?? .distantPast) <= now && isReady($0) }) else { return }
-            await process(job)
+            await prepare(job)
         }
     }
 
@@ -549,13 +595,6 @@ final class Backend: ObservableObject {
     }
 
     private enum UploadRefusal: Error { case sessionEnded, notAllowed, albumGone }
-
-    private struct RenderedUpload: @unchecked Sendable {
-        var image: Data
-        var thumbnail: Data?
-        var width: Int
-        var height: Int
-    }
 
     private struct PhotoInsert: Encodable {
         var id: String
@@ -583,62 +622,223 @@ final class Backend: ObservableObject {
         var white_balance_kelvin: Double?
     }
 
-    private func process(_ job: UploadJobRecord) async {
+    private struct RenderedSize: Sendable {
+        var width: Int
+        var height: Int
+        var byteSize: Int
+        var hasThumbnail: Bool
+    }
+
+    private func backoff(_ attempts: Int) -> Date {
+        Date().addingTimeInterval(min(600, 5 * pow(2, Double(attempts))))
+    }
+
+    /// Stage 1: check the session, render the share-sized JPEG into the outbox and hand the files to
+    /// the background session. The transfer then continues even if Cature is suspended.
+    private func prepare(_ job: UploadJobRecord) async {
         let context = darkroom.context
-        guard let client, let uid = userID else { return }
-        guard let photo = darkroom.photo(id: job.photoID) else {
-            context.delete(job); try? context.save(); uploadRevision &+= 1
-            return
-        }
-        let jobID = job.id, albumID = job.albumID, sessionID = job.sessionID, remoteID = job.remotePhotoID
+        guard let client, let endpoint, let uid = userID else { return }
+        let jobID = job.id, photoID = job.photoID, albumID = job.albumID, sessionID = job.sessionID, remoteID = job.remotePhotoID
+        preparingJobID = jobID
+        defer { preparingJobID = nil }
         job.status = "uploading"
         job.attempts += 1
         try? context.save()
-        uploadingPhotoID = photo.id
+        uploadingPhotoID = photoID
         uploadRevision &+= 1
-
-        let snap = darkroom.snapshot(photo)
-        let base = "\(BackendCoding.id(albumID))/\(BackendCoding.id(uid))/\(BackendCoding.id(remoteID))"
-        let imagePath = base + ".jpg", thumbPath = base + "_thumb.jpg"
-        var meta = MetadataInsert(photo_id: BackendCoding.id(remoteID))
-        meta.iso = photo.iso; meta.shutter_seconds = photo.shutterSeconds; meta.aperture = photo.aperture
-        meta.focal_length = photo.focalLength; meta.lens = photo.lensName.map { String($0.prefix(80)) }
-        meta.processing_mode = photo.captureModeRaw; meta.white_balance_kelvin = photo.whiteBalanceKelvin
-        let profileName = String(photo.profileName.prefix(60)), format = photo.captureFormat.badge
-        var uploaded: [String] = []
 
         do {
             if let sessionID {
                 // Don't even send the picture if the session it was taken in is over.
                 guard let session = try await fetchSession(id: sessionID), session.isActive else { throw UploadRefusal.sessionEnded }
             }
-            // Render a share-sized sRGB JPEG off the main thread. The original (RAW) never leaves the device,
-            // and no location or other EXIF is written into the shared file.
-            let rendered = try await Task.detached(priority: .utility) { () throws -> RenderedUpload in
-                let result = try DevelopEngine.shared.develop(snap.source.source, profile: snap.profile, edits: snap.edits,
-                                                              seedID: snap.id.uuidString, capturedAt: snap.capturedAt,
-                                                              maxLongEdge: 3000, colorSpace: .sRGB)
-                let data = try DevelopEngine.shared.encode(result.image, format: .jpeg, quality: 0.88)
-                let thumb = DevelopEngine.shared.thumbnailData(result.image, longEdge: 480)
-                return RenderedUpload(image: data, thumbnail: thumb, width: result.image.width, height: result.image.height)
-            }.value
-
-            let bucket = client.storage.from(Backend.sharedBucket)
-            let options = FileOptions(cacheControl: "31536000", contentType: "image/jpeg", upsert: false)
-            do { _ = try await bucket.upload(imagePath, data: rendered.image, options: options) }
-            catch let e as StorageError where BackendErrorText.isDuplicate(e) {}
-            uploaded.append(imagePath)
-            var storedThumb: String?
-            if let thumb = rendered.thumbnail {
-                do { _ = try await bucket.upload(thumbPath, data: thumb, options: options); storedThumb = thumbPath }
-                catch let e as StorageError where BackendErrorText.isDuplicate(e) { storedThumb = thumbPath }
-                uploaded.append(thumbPath)
+            var manifest: UploadManifest
+            if let saved = uploader.manifest(jobID: jobID), saved.userID == uid, saved.sessionID == sessionID, uploader.hasFiles(for: saved) {
+                manifest = saved   // rendered by an earlier attempt: only the missing parts are sent again
+            } else {
+                guard let photo = darkroom.photo(id: photoID) else {
+                    uploader.remove(jobID: jobID)
+                    if let j = jobRecord(id: jobID) { context.delete(j) }
+                    uploadingPhotoID = nil
+                    try? context.save(); uploadRevision &+= 1
+                    return
+                }
+                let snap = darkroom.snapshot(photo)
+                let imageURL = uploader.fileURL(jobID: jobID, part: .image), thumbURL = uploader.fileURL(jobID: jobID, part: .thumb)
+                // Render a share-sized sRGB JPEG off the main thread. The original (RAW) never leaves the device,
+                // and no location or other EXIF is written into the shared file.
+                let size = try await Task.detached(priority: .utility) { () throws -> RenderedSize in
+                    let result = try DevelopEngine.shared.develop(snap.source.source, profile: snap.profile, edits: snap.edits,
+                                                                  seedID: snap.id.uuidString, capturedAt: snap.capturedAt,
+                                                                  maxLongEdge: 3000, colorSpace: .sRGB)
+                    let data = try DevelopEngine.shared.encode(result.image, format: .jpeg, quality: 0.88)
+                    try data.write(to: imageURL, options: .atomic)
+                    var hasThumb = false
+                    if let thumb = DevelopEngine.shared.thumbnailData(result.image, longEdge: 480) {
+                        try thumb.write(to: thumbURL, options: .atomic)
+                        hasThumb = true
+                    }
+                    return RenderedSize(width: result.image.width, height: result.image.height, byteSize: data.count, hasThumbnail: hasThumb)
+                }.value
+                let base = "\(BackendCoding.id(albumID))/\(BackendCoding.id(uid))/\(BackendCoding.id(remoteID))"
+                manifest = UploadManifest(jobID: jobID, photoID: photoID, albumID: albumID, sessionID: sessionID, remoteID: remoteID, userID: uid,
+                                          imagePath: base + ".jpg", thumbPath: size.hasThumbnail ? base + "_thumb.jpg" : nil,
+                                          width: size.width, height: size.height, byteSize: size.byteSize, capturedAt: snap.capturedAt,
+                                          profileName: String(photo.profileName.prefix(60)), captureFormat: photo.captureFormat.badge)
+                manifest.thumb = size.hasThumbnail ? .waiting : nil
+                manifest.iso = photo.iso; manifest.shutterSeconds = photo.shutterSeconds; manifest.aperture = photo.aperture
+                manifest.focalLength = photo.focalLength; manifest.lens = photo.lensName.map { String($0.prefix(80)) }
+                manifest.processingMode = photo.captureModeRaw; manifest.whiteBalanceKelvin = photo.whiteBalanceKelvin
             }
 
-            let row = PhotoInsert(id: BackendCoding.id(remoteID), album_id: BackendCoding.id(albumID), session_id: sessionID.map { BackendCoding.id($0) },
-                                  uploader_id: BackendCoding.id(uid), storage_path: imagePath, thumb_path: storedThumb,
-                                  width: rendered.width, height: rendered.height, byte_size: rendered.image.count,
-                                  captured_at: BackendCoding.string(from: snap.capturedAt), profile_name: profileName, capture_format: format)
+            // The request is made as the signed-in user; `session` refreshes the token when it is about to expire.
+            let token = try await client.auth.session.accessToken
+            var parts: [UploadManifest.Part] = []
+            if manifest.image != .done { manifest.image = .sending; parts.append(.image) }
+            if let t = manifest.thumb, t != .done { manifest.thumb = .sending; parts.append(.thumb) }
+            manifest.lastStatus = nil; manifest.lastMessage = nil
+            uploader.save(manifest)
+            if parts.isEmpty {
+                await finalize(manifest, client: client)
+            } else {
+                startedAt[jobID] = Date()
+                let objectBase = endpoint.url.appendingPathComponent("storage/v1/object/\(Backend.sharedBucket)")
+                uploader.start(manifest, parts: parts, objectBase: objectBase, apiKey: endpoint.key, accessToken: token)
+            }
+        } catch {
+            let failure = classify(error, hadSession: sessionID != nil)
+            if let j = jobRecord(id: jobID) {
+                j.lastError = String(failure.message.prefix(300))
+                if failure.permanent || j.attempts >= maxAttempts {
+                    j.status = "failed"
+                    uploader.remove(jobID: jobID)
+                } else {
+                    j.status = "pending"
+                    retryAfter[jobID] = backoff(j.attempts)
+                }
+            }
+        }
+        uploadingPhotoID = nil
+        try? context.save()
+        uploadRevision &+= 1
+    }
+
+    /// Stage 2: look at what the background session has finished (including while the app was not
+    /// running) and act on it: record uploaded photographs in their album, retry or fail the rest.
+    func reconcileUploads() async {
+        guard !reconciling, let client, isSignedIn, isOnline, let uid = userID else { return }
+        reconciling = true
+        defer { reconciling = false }
+        let context = darkroom.context
+        let listed = uploader.allManifests()
+        let live = await uploader.activeJobIDs()
+        let now = Date()
+        var known = Set<UUID>()
+        for stale in listed {
+            known.insert(stale.jobID)
+            // Read it again: a transfer may have finished while the list of live transfers was fetched.
+            guard var m = uploader.manifest(jobID: stale.jobID) else { continue }
+            guard let job = jobRecord(id: m.jobID) else { uploader.remove(jobID: m.jobID); continue }
+            if m.userID != uid {
+                uploader.remove(jobID: m.jobID)
+                job.status = "pending"
+                continue
+            }
+            if m.jobID == preparingJobID || (retryAfter[m.jobID] ?? .distantPast) > now { continue }
+            if m.isUploaded {
+                await finalize(m, client: client)
+            } else if m.isSending && live.contains(m.jobID) {
+                continue
+            } else if m.hasFailure {
+                await handleFailure(m, client: client)
+            } else if m.isSending {
+                // Marked as sending but the system has no such transfer (it was lost): queue it again.
+                if let started = startedAt[m.jobID], now.timeIntervalSince(started) < 30 { continue }
+                if m.image == .sending { m.image = .waiting }
+                if m.thumb == .sending { m.thumb = .waiting }
+                uploader.save(m)
+                job.status = "pending"
+            } else if job.status == "uploading" {
+                job.status = "pending"
+            }
+        }
+        // Jobs marked as uploading with nothing behind them: the app was closed while rendering.
+        for job in allJobs() where job.status == "uploading" && !known.contains(job.id) && job.id != preparingJobID {
+            job.status = "pending"
+        }
+        try? context.save()
+        uploadRevision &+= 1
+    }
+
+    private func handleFailure(_ manifest: UploadManifest, client: SupabaseClient) async {
+        var m = manifest
+        guard let job = jobRecord(id: m.jobID) else { uploader.remove(jobID: m.jobID); return }
+        let status = m.lastStatus ?? 0
+        let text = (m.lastMessage ?? "").lowercased()
+        let refusedByPolicy = text.contains("row-level security") || text.contains("violates")
+        let authTrouble = (status == 401 || status == 403 || text.contains("jwt")) && !refusedByPolicy
+        if m.image == .failed { m.image = .waiting }
+        if m.thumb == .failed { m.thumb = .waiting }
+
+        if authTrouble && m.authRetries < 2 {
+            // Most likely the access token expired while the transfer was waiting. Refresh and send again.
+            m.authRetries += 1
+            uploader.save(m)
+            job.status = "pending"
+            do {
+                _ = try await client.auth.refreshSession()
+                retryAfter[m.jobID] = nil
+            } catch {
+                job.lastError = "Sign in again to finish uploading."
+                retryAfter[m.jobID] = Date().addingTimeInterval(60)
+            }
+            return
+        }
+
+        var permanent = false
+        var message = m.lastMessage ?? "The upload failed."
+        if refusedByPolicy || status == 401 || status == 403 {
+            permanent = true
+            message = "You can no longer add photographs to this album."
+        } else if status == 413 || text.contains("too large") || text.contains("mime") {
+            permanent = true
+            message = "The server refused this file: \(m.lastMessage ?? "it is too large")"
+        } else if (400..<500).contains(status), status != 408, status != 429 {
+            permanent = true
+        }
+        if permanent || job.attempts >= maxAttempts {
+            await fail(m, job: job, message: message, client: client)
+        } else {
+            uploader.save(m)
+            job.status = "pending"
+            job.lastError = String(message.prefix(300))
+            retryAfter[m.jobID] = backoff(job.attempts)
+        }
+    }
+
+    /// Gives up on a job: anything already uploaded for it is removed again.
+    private func fail(_ m: UploadManifest, job: UploadJobRecord, message: String, client: SupabaseClient) async {
+        let uploaded = m.uploadedPaths
+        if !uploaded.isEmpty { _ = try? await client.storage.from(Backend.sharedBucket).remove(paths: uploaded) }
+        uploader.remove(jobID: m.jobID)
+        startedAt[m.jobID] = nil
+        job.status = "failed"
+        job.lastError = String(message.prefix(300))
+    }
+
+    /// Stage 3: both files are on the server, so record the photograph in the album. The session id
+    /// goes with it, so the server refuses the row if the sharing session is no longer active.
+    private func finalize(_ m: UploadManifest, client: SupabaseClient) async {
+        let context = darkroom.context
+        guard let job = jobRecord(id: m.jobID) else { uploader.remove(jobID: m.jobID); return }
+        let row = PhotoInsert(id: BackendCoding.id(m.remoteID), album_id: BackendCoding.id(m.albumID), session_id: m.sessionID.map { BackendCoding.id($0) },
+                              uploader_id: BackendCoding.id(m.userID), storage_path: m.imagePath, thumb_path: m.thumbPath,
+                              width: m.width, height: m.height, byte_size: m.byteSize,
+                              captured_at: BackendCoding.string(from: m.capturedAt), profile_name: m.profileName, capture_format: m.captureFormat)
+        let meta = MetadataInsert(photo_id: BackendCoding.id(m.remoteID), iso: m.iso, shutter_seconds: m.shutterSeconds, aperture: m.aperture,
+                                  focal_length: m.focalLength, lens: m.lens, processing_mode: m.processingMode,
+                                  white_balance_kelvin: m.whiteBalanceKelvin)
+        do {
             do {
                 let _: PostgrestResponse<Void> = try await client.from("cature_shared_photos").insert(row, returning: .minimal).execute()
             } catch let e as PostgrestError where e.code == "23505" {
@@ -646,29 +846,26 @@ final class Backend: ObservableObject {
             }
             let _: PostgrestResponse<Void>? = try? await client.from("cature_photo_metadata").insert(meta, returning: .minimal).execute()
 
-            if let live = darkroom.photo(id: snap.id) {
+            if let live = darkroom.photo(id: m.photoID) {
                 var ids = live.sharedAlbumIDs.split(separator: "|").map(String.init)
-                let key = BackendCoding.id(albumID)
+                let key = BackendCoding.id(m.albumID)
                 if !ids.contains(key) { ids.append(key); live.sharedAlbumIDs = ids.joined(separator: "|") }
             }
-            if let j = jobRecord(id: jobID) { context.delete(j) }
-            retryAfter[jobID] = nil
+            context.delete(job)
+            uploader.remove(jobID: m.jobID)
+            retryAfter[m.jobID] = nil
+            startedAt[m.jobID] = nil
         } catch {
-            let failure = classify(error, hadSession: sessionID != nil)
-            if failure.permanent, !uploaded.isEmpty {
-                _ = try? await client.storage.from(Backend.sharedBucket).remove(paths: uploaded)
-            }
-            if let j = jobRecord(id: jobID) {
-                j.lastError = String(failure.message.prefix(300))
-                if failure.permanent || j.attempts >= maxAttempts {
-                    j.status = "failed"
-                } else {
-                    j.status = "pending"
-                    retryAfter[jobID] = Date().addingTimeInterval(min(600, 5 * pow(2, Double(j.attempts))))
-                }
+            let failure = classify(error, hadSession: m.sessionID != nil)
+            job.attempts += 1
+            if failure.permanent || job.attempts >= maxAttempts * 2 {
+                await fail(m, job: job, message: failure.message, client: client)
+            } else {
+                // Stays "uploading": the files are already on the server, only the album row is missing.
+                job.lastError = String(failure.message.prefix(300))
+                retryAfter[m.jobID] = backoff(min(job.attempts, 5))
             }
         }
-        uploadingPhotoID = nil
         try? context.save()
         uploadRevision &+= 1
     }
@@ -703,6 +900,213 @@ final class Backend: ObservableObject {
         if error is DevelopError || error is DarkroomError { return (true, error.localizedDescription) }
         if error is AuthError { return (false, "Sign in again to finish uploading.") }
         return (!BackendErrorText.isTransient(error), BackendErrorText.describe(error))
+    }
+
+    // MARK: Album covers and avatars
+
+    /// A JPEG no longer than `longEdge` on its long side (optionally cropped to a centred square), drawn at scale 1.
+    static func jpeg(from image: UIImage, longEdge: CGFloat, square: Bool, quality: CGFloat = 0.85) -> Data? {
+        let source = image.size
+        guard source.width > 0, source.height > 0 else { return nil }
+        var target: CGSize
+        var drawRect: CGRect
+        if square {
+            let side = min(longEdge, min(source.width, source.height) * image.scale)
+            let scale = side / min(source.width, source.height)
+            let drawn = CGSize(width: source.width * scale, height: source.height * scale)
+            target = CGSize(width: side, height: side)
+            drawRect = CGRect(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2, width: drawn.width, height: drawn.height)
+        } else {
+            let scale = min(1, longEdge / (max(source.width, source.height) * image.scale)) * image.scale
+            target = CGSize(width: (source.width * scale).rounded(), height: (source.height * scale).rounded())
+            drawRect = CGRect(origin: .zero, size: target)
+        }
+        target = CGSize(width: max(1, target.width.rounded()), height: max(1, target.height.rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let rendered = UIGraphicsImageRenderer(size: target, format: format).image { _ in image.draw(in: drawRect) }
+        return rendered.jpegData(compressionQuality: quality)
+    }
+
+    static func coverPath(albumID: UUID) -> String { "\(BackendCoding.id(albumID))/cover.jpg" }
+
+    /// Sets the album's cover (owner only). The picture is re-encoded, so it carries no location or other metadata.
+    func setCover(albumID: UUID, image: UIImage) async throws {
+        let c = try requireClient()
+        _ = try requireUser()
+        guard let data = Backend.jpeg(from: image, longEdge: 1400, square: false) else {
+            throw BackendError.message("That picture couldn't be prepared.")
+        }
+        let path = Backend.coverPath(albumID: albumID)
+        _ = try await c.storage.from(Backend.coversBucket)
+            .upload(path, data: data, options: FileOptions(cacheControl: "3600", contentType: "image/jpeg", upsert: true))
+        let _: PostgrestResponse<Void> = try await c.from("cature_albums").update(["cover_path": path], returning: .minimal)
+            .eq("id", value: BackendCoding.id(albumID)).execute()
+        await refreshAlbums()
+    }
+
+    /// Uses a photograph that is already in the album as its cover.
+    func setCover(albumID: UUID, from photo: SharedPhotoRow) async throws {
+        let data = try await download(path: photo.storagePath)
+        guard let image = UIImage(data: data) else { throw BackendError.message("That photograph couldn't be read.") }
+        try await setCover(albumID: albumID, image: image)
+    }
+
+    /// Uses a developed photograph from the library as the album's cover.
+    func setCover(albumID: UUID, fromLibrary photo: PhotoRecord) async throws {
+        guard let image = UIImage(contentsOfFile: darkroom.previewURL(photo).path) else {
+            throw BackendError.message("That photograph hasn't been developed yet.")
+        }
+        try await setCover(albumID: albumID, image: image)
+    }
+
+    func removeCover(albumID: UUID) async throws {
+        let c = try requireClient()
+        let cleared: [String: String?] = ["cover_path": nil]
+        let _: PostgrestResponse<Void> = try await c.from("cature_albums").update(NullableStringArgs(values: cleared), returning: .minimal)
+            .eq("id", value: BackendCoding.id(albumID)).execute()
+        _ = try? await c.storage.from(Backend.coversBucket).remove(paths: [Backend.coverPath(albumID: albumID)])
+        await refreshAlbums()
+    }
+
+    /// Sets the picture people you share an album with see next to your name.
+    func setAvatar(_ image: UIImage) async throws {
+        let c = try requireClient()
+        let uid = try requireUser()
+        guard let data = Backend.jpeg(from: image, longEdge: 512, square: true) else {
+            throw BackendError.message("That picture couldn't be prepared.")
+        }
+        let old = avatarPath
+        // A new name each time, so everyone's cached copy is replaced.
+        let path = "\(BackendCoding.id(uid))/avatar-\(UUID().uuidString.prefix(8).lowercased()).jpg"
+        _ = try await c.storage.from(Backend.avatarsBucket)
+            .upload(path, data: data, options: FileOptions(cacheControl: "31536000", contentType: "image/jpeg", upsert: false))
+        let _: PostgrestResponse<Void> = try await c.from("cature_profiles").update(["avatar_path": path], returning: .minimal)
+            .eq("id", value: BackendCoding.id(uid)).execute()
+        avatarPath = path
+        if let old, old != path { _ = try? await c.storage.from(Backend.avatarsBucket).remove(paths: [old]) }
+    }
+
+    func removeAvatar() async throws {
+        let c = try requireClient()
+        let uid = try requireUser()
+        let old = avatarPath
+        let cleared: [String: String?] = ["avatar_path": nil]
+        let _: PostgrestResponse<Void> = try await c.from("cature_profiles").update(NullableStringArgs(values: cleared), returning: .minimal)
+            .eq("id", value: BackendCoding.id(uid)).execute()
+        avatarPath = nil
+        if let old { _ = try? await c.storage.from(Backend.avatarsBucket).remove(paths: [old]) }
+    }
+
+    // MARK: Recipe links
+
+    private struct RecipeInsert: Encodable {
+        var id: String
+        var owner_id: String
+        var name: String
+        var base_profile_id: String
+        var current_version: Int
+    }
+
+    private struct RecipeUpdate: Encodable {
+        var name: String
+        var base_profile_id: String
+        var current_version: Int
+    }
+
+    private struct RecipeVersionInsert: Encodable {
+        var recipe_id: String
+        var version: Int
+        var schema_version: Int
+        var engine_version: Int
+        var payload: AnyJSON
+    }
+
+    private static func remoteRecipeKey(_ id: UUID) -> String { "cature.recipeRemote.\(id.uuidString)" }
+
+    /// The id this recipe is stored under in the user's account. It is never the local id: imported
+    /// and bundled recipes share their local ids with other people.
+    private func remoteRecipeID(for recipe: Recipe, record: RecipeRecord?, renew: Bool) -> UUID {
+        let key = Backend.remoteRecipeKey(recipe.id)
+        if !renew {
+            if let id = record?.remoteID { return id }
+            if record == nil, let text = UserDefaults.standard.string(forKey: key), let id = UUID(uuidString: text) { return id }
+        }
+        let fresh = UUID()
+        if let record {
+            record.remoteID = fresh
+            try? darkroom.context.save()
+        } else {
+            UserDefaults.standard.set(fresh.uuidString, forKey: key)
+        }
+        return fresh
+    }
+
+    /// Publishes the recipe to the signed-in user's account and returns a short `cature://recipe?c=…` link.
+    /// Anyone signed in to Cature who has the link can import the recipe; nothing else about the account is exposed.
+    func shareLink(for recipe: Recipe, record: RecipeRecord?) async throws -> URL {
+        do {
+            return try await publish(recipe, record: record, renew: false)
+        } catch let e as PostgrestError where e.code == "23505" || e.code == "42501" {
+            // The stored id belongs to another account that used this device: publish under a new one.
+            return try await publish(recipe, record: record, renew: true)
+        }
+    }
+
+    private func publish(_ recipe: Recipe, record: RecipeRecord?, renew: Bool) async throws -> URL {
+        let c = try requireClient()
+        let uid = try requireUser()
+        let remote = BackendCoding.id(remoteRecipeID(for: recipe, record: record, renew: renew))
+        let payload = try JSONDecoder().decode(AnyJSON.self, from: try RecipeCodec.encode(recipe))
+        let trimmed = recipe.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? "Recipe" : String(trimmed.prefix(60))
+        let base = recipe.baseProfileID.isEmpty ? "custom" : String(recipe.baseProfileID.prefix(80))
+
+        struct Head: Decodable { let current_version: Int }
+        struct Stored: Decodable { let payload: AnyJSON }
+        let head: PostgrestResponse<Void> = try await c.from("cature_recipes").select("current_version").eq("id", value: remote).execute()
+        func version(_ number: Int) -> RecipeVersionInsert {
+            RecipeVersionInsert(recipe_id: remote, version: number, schema_version: max(1, recipe.schemaVersion),
+                                engine_version: max(1, recipe.engineVersion), payload: payload)
+        }
+        if let existing = try BackendCoding.many(Head.self, from: head.data).first {
+            let stored: PostgrestResponse<Void> = try await c.from("cature_recipe_versions").select("payload")
+                .eq("recipe_id", value: remote).eq("version", value: existing.current_version).execute()
+            let current = (try? BackendCoding.many(Stored.self, from: stored.data))?.first?.payload
+            if current != payload {
+                // The recipe changed since it was last shared: the link now points at the new version.
+                let next = existing.current_version + 1
+                let _: PostgrestResponse<Void> = try await c.from("cature_recipe_versions").insert(version(next), returning: .minimal).execute()
+                let _: PostgrestResponse<Void> = try await c.from("cature_recipes")
+                    .update(RecipeUpdate(name: name, base_profile_id: base, current_version: next), returning: .minimal)
+                    .eq("id", value: remote).execute()
+            }
+        } else {
+            let row = RecipeInsert(id: remote, owner_id: BackendCoding.id(uid), name: name, base_profile_id: base, current_version: 1)
+            let _: PostgrestResponse<Void> = try await c.from("cature_recipes").insert(row, returning: .minimal).execute()
+            let _: PostgrestResponse<Void> = try await c.from("cature_recipe_versions").insert(version(1), returning: .minimal).execute()
+        }
+
+        let data = try await rpc("cature_share_recipe", ["recipe": remote])
+        guard let code = try? JSONDecoder().decode(String.self, from: data), let url = RecipeShareLink.url(code: code) else {
+            throw BackendError.message("The server didn't return a link for this recipe.")
+        }
+        return url
+    }
+
+    /// Fetches a recipe someone shared by link. It becomes a new local object; nothing is saved until the user accepts it.
+    func fetchSharedRecipe(code: String) async throws -> Recipe {
+        _ = try requireUser()
+        guard RecipeShareLink.isValid(code: code) else { throw BackendError.message("That recipe link isn't valid.") }
+        let data = try await rpc("cature_get_shared_recipe", ["code": code])
+        let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !text.isEmpty, text != "null" else {
+            throw BackendError.message("That recipe is no longer shared.")
+        }
+        var recipe = try RecipeCodec.decode(data)
+        recipe.id = UUID()
+        return recipe
     }
 
     // MARK: Realtime

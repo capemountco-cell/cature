@@ -49,7 +49,25 @@ final class AppModel: ObservableObject {
             backend.pendingJoinToken = token
             destination = .albums
         } else if url.host?.lowercased() == RecipeCodec.linkHost {
-            do { incomingRecipe = try RecipeCodec.recipe(from: url) } catch { toast = error.localizedDescription }
+            if let code = RecipeShareLink.code(from: url) {
+                openSharedRecipe(code: code)
+            } else {
+                // The whole recipe is inside the link: works offline and without an account.
+                do { incomingRecipe = try RecipeCodec.recipe(from: url) } catch { toast = error.localizedDescription }
+            }
+        }
+    }
+
+    /// A short recipe link: the recipe is fetched from the server, then offered for import like any other.
+    private func openSharedRecipe(code: String) {
+        guard backend.isConfigured else { toast = "This build of Cature can't open shared recipe links."; return }
+        guard backend.isSignedIn else {
+            toast = "Sign in (Settings → Account) to open this shared recipe link."
+            return
+        }
+        Task {
+            do { incomingRecipe = try await backend.fetchSharedRecipe(code: code) }
+            catch { toast = BackendErrorText.describe(error) }
         }
     }
 

@@ -65,6 +65,11 @@ struct LooksScreen: View {
             message = "That isn't a Cature recipe link."
             return
         }
+        if RecipeShareLink.code(from: url) != nil {
+            // A short server link: fetched by the app model, which then offers the import.
+            dismissThen { app.open(url) }
+            return
+        }
         do {
             let recipe = try RecipeCodec.recipe(from: url)
             dismissThen { app.incomingRecipe = recipe }
