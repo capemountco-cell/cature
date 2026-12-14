@@ -493,7 +493,7 @@ struct CaptureBand: View {
 
     private var menuButton: some View {
         Button { onOptions(!optionsOpen) } label: {
-            Image(systemName: optionsOpen ? "xmark" : "ellipsis")
+            Image(systemName: optionsOpen ? "chevron.down" : "chevron.up")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(optionsOpen ? Color.black : Color.white)
                 .frame(width: 60, height: 60)
