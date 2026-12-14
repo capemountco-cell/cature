@@ -299,6 +299,7 @@ struct CameraScreen: View {
                                 engine.setZoom((pinchStart ?? 1) * scale)
                             }
                             .onEnded { _ in pinchStart = nil })
+                        .mask { pictureMask(in: geo.size) }
                     if settings.showGrid { GridOverlay().allowsHitTesting(false) }
                     if settings.showLevel { LevelOverlay().allowsHitTesting(false) }
                     if let p = focusPoint { FocusReticle(focusing: engine.isFocusing || !focusSettled).position(p).allowsHitTesting(false) }
@@ -322,6 +323,18 @@ struct CameraScreen: View {
             }
         }
         .animation(.easeOut(duration: 0.08), value: camera.shutterFlash)
+    }
+
+    /// Nests the picture in the black surround: the same height as before, a little black down
+    /// each side and very slightly rounded corners. Only the preview is trimmed, never the photograph.
+    private func pictureMask(in size: CGSize) -> some View {
+        let frame = camera.renderer.frameSize
+        let scale = (frame.width > 0 && frame.height > 0) ? min(size.width / frame.width, size.height / frame.height) : 1
+        let shown = (frame.width > 0 && frame.height > 0) ? CGSize(width: frame.width * scale, height: frame.height * scale) : size
+        let inset: CGFloat = 10
+        return RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .frame(width: max(0, min(shown.width, size.width) - inset * 2), height: shown.height)
+            .position(x: size.width / 2, y: size.height / 2)
     }
 
     private func statusMessage(_ icon: String, _ text: String) -> some View {
