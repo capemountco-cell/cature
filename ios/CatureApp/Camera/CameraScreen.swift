@@ -342,7 +342,7 @@ struct CaptureBand: View {
 
     private var libraryButton: some View {
         Button { Haptics.tap(); onLibrary() } label: {
-            // The photograph fills the whole button, edge to edge, with no ring around it.
+            // The photograph fills the whole button, edge to edge, inside a thin frosted rim.
             LastPhotoButton()
                 .environment(\.colorScheme, .dark)
         }
@@ -458,8 +458,15 @@ struct LastPhotoButton: View {
         }
         .frame(width: 60, height: 60)
         .clipShape(Circle())
-        // A ring only while there is no photograph, so the empty button still reads as a button.
-        .overlay(Circle().strokeBorder(Color.white.opacity(image == nil ? 0.22 : 0)))
+        // A 2 pt frosted rim, always: light on glass, brighter at the top left. Even a near-black
+        // photograph then reads as a button with a picture in it.
+        .overlay(
+            Circle().strokeBorder(
+                LinearGradient(colors: [Color.white.opacity(0.8), Color.white.opacity(0.22)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: 2
+            )
+        )
         .task(id: "\(darkroom.renderTick)-\(camera.lastPhotoID?.uuidString ?? "")") { load() }
     }
 
