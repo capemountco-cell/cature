@@ -329,6 +329,15 @@ final class Darkroom: ObservableObject {
         renderTick &+= 1
     }
 
+    /// The newest photograph that may be shown, from this session or an earlier one.
+    /// Frames still waiting to develop (a loaded roll, a delay) are skipped.
+    func latestDevelopedPhoto() -> PhotoRecord? {
+        var d = FetchDescriptor<PhotoRecord>(sortBy: [SortDescriptor(\.capturedAt, order: .reverse)])
+        d.fetchLimit = 40
+        let recent: [PhotoRecord] = (try? context.fetch(d)) ?? []
+        return recent.first { $0.isDeveloped() }
+    }
+
     func photo(id: UUID) -> PhotoRecord? {
         var d = FetchDescriptor<PhotoRecord>(predicate: #Predicate { $0.id == id })
         d.fetchLimit = 1

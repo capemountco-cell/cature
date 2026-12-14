@@ -432,19 +432,30 @@ struct SlideReadout: View {
     }
 }
 
-/// Thumbnail of the most recent developed photograph.
+/// The Library button's face: the most recent developed photograph, faded in over the icon.
+/// It shows the newest photograph in the library, whether it was taken now or on an earlier day.
 struct LastPhotoButton: View {
     @EnvironmentObject private var darkroom: Darkroom
     @EnvironmentObject private var camera: CameraModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
+    @State private var shownKey: String = ""
 
     var body: some View {
         ZStack {
             Circle().fill(Theme.frost)
+            Image(systemName: "photo.on.rectangle")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Color.white)
+                .opacity(image == nil ? 1 : 0)
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Image(systemName: "photo.on.rectangle").font(.system(size: 19, weight: .medium)).foregroundStyle(Color.white)
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 52, height: 52)
+                    .clipShape(Circle())
+                    .id(shownKey)
+                    .transition(.opacity)
             }
         }
         .frame(width: 52, height: 52)
@@ -453,9 +464,18 @@ struct LastPhotoButton: View {
     }
 
     private func load() {
-        guard let id = camera.lastPhotoID, let photo = darkroom.photo(id: id), photo.isDeveloped() else { image = nil; return }
-        image = ImageCache.shared.image(at: darkroom.thumbURL(photo))
+        guard let photo = darkroom.latestDevelopedPhoto() else {
+            withAnimation(fade) { image = nil; shownKey = "" }
+            return
+        }
+        let key: String = "\(photo.id.uuidString)-\(photo.renderVersion)"
+        guard key != shownKey else { return }
+        // Until the new frame's thumbnail is written, the previous photograph stays in place.
+        guard let fresh: UIImage = ImageCache.shared.image(at: darkroom.thumbURL(photo)) else { return }
+        withAnimation(fade) { image = fresh; shownKey = key }
     }
+
+    private var fade: Animation { reduceMotion ? .linear(duration: 0.01) : .easeInOut(duration: 0.45) }
 }
 
 struct ExposureReadoutView: View {
