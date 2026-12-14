@@ -298,18 +298,29 @@ struct GalleryScreen: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Tapping a photograph picks it, which is what brings its controls up.
+    /// A tap opens the photograph large. Touch and hold picks it, which brings its controls up;
+    /// while anything is picked, taps add or remove photographs instead.
     private func cell(_ photo: PhotoRecord) -> some View {
         let selected = selection.contains(photo.id)
-        return LibraryTile(photo: photo) {
-            Haptics.tick()
-            if selected { selection.remove(photo.id) } else { selection.insert(photo.id) }
+        let picking = !selection.isEmpty
+        return LibraryTile(photo: photo, onHold: {
+            Haptics.tap()
+            selection.insert(photo.id)
+        }) {
+            if picking {
+                Haptics.tick()
+                if selected { selection.remove(photo.id) } else { selection.insert(photo.id) }
+            } else {
+                open(photo.id)
+            }
         } content: {
             cellImage(photo, selected: selected)
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(selected ? "Double tap to unpick." : "Double tap to pick and show its controls.")
-        .accessibilityAction(named: "Open") { open(photo.id) }
+        .accessibilityHint(picking ? (selected ? "Double tap to unpick." : "Double tap to pick.") : "Double tap to open. Touch and hold to pick.")
+        .accessibilityAction(named: selected ? "Unpick" : "Pick") {
+            if selected { selection.remove(photo.id) } else { selection.insert(photo.id) }
+        }
     }
 
     private func cellImage(_ photo: PhotoRecord, selected: Bool) -> some View {

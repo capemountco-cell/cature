@@ -96,10 +96,11 @@ struct OriginalLookBadge: View {
     }
 }
 
-/// A library tile. A tap opens (or selects) the photograph; touch and hold shows it as it was captured,
-/// without the film look or any adjustment, for as long as the finger stays down.
+/// A library tile. A tap opens (or selects) the photograph. Touch and hold calls `onHold` when given;
+/// otherwise it shows the photograph as it was captured, without the film look, while the finger stays down.
 struct LibraryTile<Content: View>: View {
     let photo: PhotoRecord
+    var onHold: (() -> Void)? = nil
     let action: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -134,6 +135,11 @@ struct LibraryTile<Content: View>: View {
         }
         .buttonStyle(.plain)
         .holdToReveal { now in
+            if now, let onHold {
+                swallowTap = true
+                onHold()
+                return
+            }
             holding = now
             if now {
                 swallowTap = true
@@ -147,7 +153,7 @@ struct LibraryTile<Content: View>: View {
             guard revealing else { return }
             original = await darkroom.originalLookImage(for: photo, thumb: true)
         }
-        .accessibilityHint("Touch and hold to see the photograph without its look.")
+        .accessibilityHint(onHold == nil ? "Touch and hold to see the photograph without its look." : "")
         .accessibilityAction(named: pinned ? "Show developed look" : "Show original look") { pinned.toggle() }
         .accessibilityValue(revealing ? "Showing original" : "")
     }
