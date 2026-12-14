@@ -106,6 +106,9 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(DialMath.advance(0.95, from: 0, to: 1.5), 1)
         XCTAssertEqual(DialMath.advance(0.05, from: 1.5, to: 0), 0)
         XCTAssertEqual(DialMath.index(for: 0, count: 52), 0)
+        XCTAssertEqual(DialMath.spread(index: 0, count: 4, from: 18, to: 80), 18)
+        XCTAssertEqual(DialMath.spread(index: 3, count: 4, from: 18, to: 80), 80)
+        XCTAssertEqual(DialMath.spread(index: 0, count: 1, from: 14, to: 80), 47)
         XCTAssertEqual(DialMath.index(for: 1, count: 52), 51)
         XCTAssertEqual(DialMath.index(for: DialMath.position(forIndex: 17, count: 52), count: 52), 17)
     }

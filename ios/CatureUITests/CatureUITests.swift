@@ -30,18 +30,41 @@ final class CatureUITests: XCTestCase {
     func testEverythingElseStaysTuckedAwayUntilTheMenuIsOpened() {
         let app = launch()
         XCTAssertTrue(app.buttons["shutterButton"].waitForExistence(timeout: 30))
-        XCTAssertFalse(app.buttons["looksButton"].exists, "Options must stay hidden until the photographer asks for them")
+        XCTAssertFalse(app.buttons["looksButton"].exists, "Everything else must stay hidden until the photographer opens the dial")
         XCTAssertFalse(app.buttons["settingsButton"].exists)
     }
 
-    private func openOptions(_ app: XCUIApplication) {
+    /// The right-hand button opens the dial; one of its four groups opens the second ring.
+    private func openDial(_ app: XCUIApplication, group: String) {
         let menu = app.buttons["menuButton"]
         XCTAssertTrue(menu.waitForExistence(timeout: 30))
-        // The right-hand button opens the dial; its More button opens everything else.
         menu.tap()
-        let more = app.buttons["dial.more"]
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
-        more.tap()
+        let chip = app.buttons["dial.\(group)"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        chip.tap()
+    }
+
+    func testDialOpensWithFourGroups() {
+        let app = launch()
+        let menu = app.buttons["menuButton"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30))
+        menu.tap()
+        for group in ["light", "look", "tools", "go"] {
+            let chip = app.buttons["dial.\(group)"]
+            XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(group) is missing from the dial")
+            XCTAssertGreaterThanOrEqual(chip.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(chip.frame.width, 44)
+        }
+    }
+
+    func testGoHoldsAlbumsRollsAndSettings() {
+        let app = launch()
+        openDial(app, group: "go")
+        XCTAssertTrue(app.buttons["settingsButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["albumsButton"].exists)
+        XCTAssertTrue(app.buttons["rollsButton"].exists)
+        app.buttons["dial.back"].tap()
+        XCTAssertTrue(app.buttons["dial.tools"].waitForExistence(timeout: 10))
     }
 
     func testLibraryOpensAndCloses() {
@@ -54,7 +77,7 @@ final class CatureUITests: XCTestCase {
 
     func testLooksListsFilms() {
         let app = launch()
-        openOptions(app)
+        openDial(app, group: "look")
         let looks = app.buttons["looksButton"]
         XCTAssertTrue(looks.waitForExistence(timeout: 10))
         looks.tap()

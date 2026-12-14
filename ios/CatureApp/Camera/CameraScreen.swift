@@ -15,9 +15,8 @@ struct CameraScreen: View {
 
     private var engine: CameraEngine { camera.engine }
 
-    /// The camera opens with nothing but the picture and the capture button.
-    /// Everything else lives in one frosted panel, revealed by swiping up from the capture button.
-    @State private var showOptions = false
+    /// The camera opens with the picture, the library, Capture and one button for the dial.
+    /// Everything else lives in the dial.
     private let bandHeight: CGFloat = 104
     @State private var showDial = false
     @State private var slideVisible = false
@@ -28,16 +27,6 @@ struct CameraScreen: View {
         ZStack(alignment: .bottom) {
             viewfinder.ignoresSafeArea()
             statusLayer
-            if showOptions {
-                Color.black.opacity(0.001)
-                    .ignoresSafeArea()
-                    .onTapGesture { setOptions(false) }
-                    .accessibilityHidden(true)
-                optionsPanel
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, bandHeight - 6)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
             if showDial {
                 Color.black.opacity(0.001)
                     .ignoresSafeArea()
@@ -49,13 +38,13 @@ struct CameraScreen: View {
                     .padding(.bottom, bandHeight - 6)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
-            CaptureBand(height: bandHeight, busy: engine.isCapturing, counting: camera.countdown != nil, optionsOpen: showOptions,
+            CaptureBand(height: bandHeight, busy: engine.isCapturing, counting: camera.countdown != nil, dialOpen: showDial,
                         caption: camera.roll.map { "\($0.name) · \($0.state.counter)" }, leftHanded: settings.leftHanded,
-                        onCapture: { camera.shutterPressed() }, onOptions: { setOptions($0) },
+                        onCapture: { camera.shutterPressed() },
                         onLibrary: { app.destination = .gallery },
-                        onDial: { setDial(true) }, onSlide: { slide($0) })
+                        onDial: { setDial($0) }, onSlide: { slide($0) })
             if showDial {
-                CornerDial(onClose: { setDial(false) }, onMore: { setOptions(true) })
+                CornerDial(onClose: { setDial(false) }, onModes: { showModes = true })
                     .transition(.scale(scale: 0.2, anchor: settings.leftHanded ? .bottomLeading : .bottomTrailing).combined(with: .opacity))
             }
         }
@@ -68,16 +57,7 @@ struct CameraScreen: View {
         .onChange(of: engine.isFocusing) { _, focusing in
             if !focusing, let point = focusPoint { focusDidSettle(at: point) }
         }
-        .onChange(of: app.destination) { _, destination in if destination != nil { showOptions = false; showDial = false } }
-    }
-
-    private func setOptions(_ open: Bool) {
-        guard open != showOptions else { return }
-        Haptics.tick()
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
-            showOptions = open
-            if open { showDial = false }
-        }
+        .onChange(of: app.destination) { _, destination in if destination != nil { showDial = false } }
     }
 
     private func setDial(_ open: Bool) {
@@ -85,7 +65,6 @@ struct CameraScreen: View {
         Haptics.tap()
         withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
             showDial = open
-            if open { showOptions = false }
         }
     }
 
@@ -119,166 +98,6 @@ struct CameraScreen: View {
             slideHide = hide
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: hide)
         }
-    }
-
-    /// The one panel that holds everything that is not Capture.
-    private var optionsPanel: some View {
-        VStack(spacing: 14) {
-            if camera.showManual { ManualControlsPanel() }
-            lookRow
-            // Quick film switching without leaving the camera; the strip scrolls sideways.
-            ProfileStrip()
-            toolsRow
-            navRow
-        }
-        .padding(16)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.18)))
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("optionsPanel")
-    }
-
-    /// Shows the film in use (and the scene, while Silver is choosing) and opens Looks.
-    private var lookRow: some View {
-        Button { Haptics.tap(); app.destination = .looks } label: {
-            HStack(spacing: 12) {
-                Image(systemName: camera.isAutoLookActive ? "sparkles" : "camera.aperture")
-                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text).frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(camera.isAutoLookActive ? "AUTO LOOK · \(camera.scene.title.uppercased())" : (camera.isLookLocked ? "ROLL LOADED" : "LOOK"))
-                        .font(Theme.label(11)).tracking(1.1).foregroundStyle(Theme.text.opacity(0.8))
-                    Text(camera.lookTitle).font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Text("Change").font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.text.opacity(0.8))
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 60)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.frost))
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .buttonStyle(LiquidPressStyle(scale: 0.97))
-        .accessibilityLabel(camera.isAutoLookActive
-                            ? "Auto look. \(camera.scene.title) scene, using \(camera.lookTitle). Change look"
-                            : "Look: \(camera.lookTitle). Change look")
-        .accessibilityIdentifier("looksButton")
-    }
-
-    private var navRow: some View {
-        let items: [AnyView] = [
-            AnyView(navButton("person.2", "Albums", id: "albumsButton", dot: backend.activeSharing != nil) { app.destination = .albums }),
-            AnyView(navButton("film", "Rolls", id: "rollsButton") { app.destination = .rolls }),
-            AnyView(navButton("gearshape", "Settings", id: "settingsButton") { app.destination = .settings }),
-        ]
-        return HStack(spacing: 10) {
-            ForEach(Array((settings.leftHanded ? items.reversed() : items).enumerated()), id: \.offset) { _, view in view }
-        }
-    }
-
-    private func navButton(_ icon: String, _ title: String, id: String, dot: Bool = false, action: @escaping () -> Void) -> some View {
-        Button { Haptics.tap(); action() } label: {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 18, weight: .medium))
-                Text(title).font(Theme.body(12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity, minHeight: 60)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.frost))
-            .overlay(alignment: .topTrailing) {
-                if dot { Circle().fill(Theme.amber).frame(width: 9, height: 9).padding(8) }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .buttonStyle(LiquidPressStyle(scale: 0.95))
-        .accessibilityLabel(dot ? "\(title), sharing is on" : title)
-        .accessibilityIdentifier(id)
-    }
-
-    // MARK: Thumb-zone controls
-
-    /// Round 52 pt tool buttons directly above the capture slab. Mirrored for left-handed use.
-    private var toolsRow: some View {
-        let tools: [AnyView] = [
-            AnyView(tool(flashIcon, "Flash \(flashLabel)", active: engine.flashMode != .off, enabled: engine.capabilities.hasFlash) { cycleFlash() }),
-            AnyView(tool(camera.timerSeconds == 0 ? "timer" : "timer.circle.fill",
-                         camera.timerSeconds == 0 ? "Self timer off" : "Self timer \(camera.timerSeconds) seconds", active: camera.timerSeconds != 0) {
-                camera.timerSeconds = camera.timerSeconds == 0 ? 3 : (camera.timerSeconds == 3 ? 10 : 0)
-            }),
-            AnyView(lensButton),
-            AnyView(tool("arrow.triangle.2.circlepath", "Switch camera") { engine.flip() }),
-            AnyView(textTool("M", "Manual controls", active: camera.showManual) {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { camera.showManual.toggle() }
-            }),
-            AnyView(modeButton),
-        ]
-        return HStack(spacing: 0) {
-            ForEach(Array((settings.leftHanded ? tools.reversed() : tools).enumerated()), id: \.offset) { index, view in
-                if index > 0 { Spacer(minLength: 4) }
-                view
-            }
-        }
-    }
-
-    private func tool(_ icon: String, _ label: String, active: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
-        Button { Haptics.tap(); action() } label: {
-            Image(systemName: icon).font(.system(size: 19, weight: .medium))
-                .foregroundStyle(active ? Theme.background : Theme.text)
-                .frame(width: 52, height: 52)
-                .background(Circle().fill(active ? Color.white : Theme.frost))
-        }
-        .buttonStyle(LiquidPressStyle())
-        .disabled(!enabled).opacity(enabled ? 1 : 0.35)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func textTool(_ text: String, _ label: String, active: Bool = false, action: @escaping () -> Void) -> some View {
-        Button { Haptics.tap(); action() } label: {
-            Text(text).font(Theme.mono(15, weight: .bold))
-                .foregroundStyle(active ? Theme.background : Theme.text)
-                .frame(width: 52, height: 52)
-                .background(Circle().fill(active ? Color.white : Theme.frost))
-        }
-        .buttonStyle(LiquidPressStyle())
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    /// One button steps through the rear lenses, so there is no row of small targets to aim at.
-    private var lensButton: some View {
-        let rear = engine.lenses.filter { !$0.isFront }
-        let title = engine.activeLens.map { $0.isFront ? "F" : "\($0.title)×" } ?? "1×"
-        return textTool(title, "Lens \(title). Tap for the next lens.") {
-            guard !rear.isEmpty else { return }
-            let i = rear.firstIndex { $0 == engine.activeLens } ?? -1
-            engine.select(rear[(i + 1) % rear.count])
-        }
-    }
-
-    private var modeButton: some View {
-        Button { Haptics.tap(); showModes = true } label: {
-            Text(camera.plan.format.badge).font(Theme.label(10, weight: .bold)).tracking(0.6)
-                .foregroundStyle(camera.plan.format.isRAW ? Theme.background : Theme.text)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 52, height: 52)
-                .background(Circle().fill(camera.plan.format.isRAW ? Color.white : Theme.frost))
-        }
-        .buttonStyle(LiquidPressStyle())
-        .accessibilityLabel("Capture mode: \(camera.captureMode.title), recording \(camera.plan.format.badge)")
-        .accessibilityIdentifier("captureModeButton")
-    }
-
-    private var flashIcon: String {
-        switch engine.flashMode {
-        case .on: return "bolt.fill"
-        case .auto: return "bolt.badge.automatic"
-        default: return "bolt.slash"
-        }
-    }
-    private var flashLabel: String { engine.flashMode == .on ? "on" : engine.flashMode == .auto ? "auto" : "off" }
-    private func cycleFlash() {
-        engine.flashMode = engine.flashMode == .off ? .auto : (engine.flashMode == .auto ? .on : .off)
     }
 
     // MARK: Viewfinder
@@ -347,13 +166,13 @@ struct CameraScreen: View {
         .padding(24)
     }
 
-    /// What sits over the picture. With the options closed this is only what the photographer must
-    /// know (sharing is on, a save is running); the readouts and tips appear with the options.
+    /// What sits over the picture. With the dial closed this is only what the photographer must
+    /// know (sharing is on, a save is running); the readouts and tips appear with the dial.
     private var statusLayer: some View {
         VStack(spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if showOptions {
+                    if showDial {
                         ExposureReadoutView(readout: engine.readout, manual: engine.isManualExposure, locked: engine.isExposureLocked)
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(.ultraThinMaterial, in: Capsule())
@@ -370,9 +189,9 @@ struct CameraScreen: View {
                     if camera.pendingSaves > 0 { Badge(text: "Saving") }
                 }
                 Spacer()
-                if showOptions && settings.showHistogram { HistogramView(histogram: camera.histogram).frame(width: 96, height: 44) }
+                if showDial && settings.showHistogram { HistogramView(histogram: camera.histogram).frame(width: 96, height: 44) }
             }
-            if showOptions {
+            if showDial {
                 if let id = camera.suggestedProfileID, let p = ProfileLibrary.profile(id: id) {
                     tip("\(camera.scene.title): try \(p.name)", icon: "sparkles") { camera.select(profile: p) }
                         .accessibilityHint("Switches the film profile")
@@ -385,7 +204,7 @@ struct CameraScreen: View {
         }
         .padding(.horizontal, 14).padding(.top, 8)
         .environment(\.colorScheme, .dark)
-        .animation(.easeOut(duration: 0.2), value: showOptions)
+        .animation(.easeOut(duration: 0.2), value: showDial)
     }
 
     private func tip(_ text: String, icon: String?, action: @escaping () -> Void) -> some View {
@@ -436,19 +255,18 @@ struct CameraScreen: View {
 
 /// The capture control. It looks like a slim white pill, but the whole band across the bottom of
 /// the screen takes the photograph, so a thumb that lands near the pill still captures.
-/// Swiping up from the band reveals the options; swiping down hides them.
+/// Swiping up from the band opens the dial; swiping down puts it away.
 struct CaptureBand: View {
     let height: CGFloat
     let busy: Bool
     let counting: Bool
-    let optionsOpen: Bool
+    let dialOpen: Bool
     var caption: String?
     var leftHanded = false
     let onCapture: () -> Void
-    let onOptions: (Bool) -> Void
     var onLibrary: () -> Void = {}
-    /// Swipe up from the bottom corner on the thumb's side.
-    var onDial: () -> Void = {}
+    /// Opens or closes the dial.
+    var onDial: (Bool) -> Void = { _ in }
     /// Sideways slide on the band: when it begins, each distance moved (in points), and when it ends.
     var onSlide: (SlidePhase) -> Void = { _ in }
 
@@ -504,7 +322,7 @@ struct CaptureBand: View {
         .accessibilityLabel(counting ? "Cancel timer" : "Take photograph")
         .accessibilityHint("Slide sideways to change exposure.")
         .accessibilityAction { if !blocked { onCapture() } }
-        .accessibilityAction(named: "Show dial") { onDial() }
+        .accessibilityAction(named: "Show dial") { onDial(true) }
         .accessibilityAction(named: "Brighter") { onSlide(.began); onSlide(.moved(25)); onSlide(.ended) }
         .accessibilityAction(named: "Darker") { onSlide(.began); onSlide(.moved(-25)); onSlide(.ended) }
         .accessibilityIdentifier("shutterButton")
@@ -524,19 +342,17 @@ struct CaptureBand: View {
     }
 
     private var menuButton: some View {
-        Button { if optionsOpen { onOptions(false) } else { onDial() } } label: {
-            Image(systemName: optionsOpen ? "chevron.down" : "chevron.up")
+        Button { onDial(!dialOpen) } label: {
+            Image(systemName: dialOpen ? "chevron.down" : "chevron.up")
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(optionsOpen ? Color.black : Color.white)
+                .foregroundStyle(Color.white)
                 .frame(width: 60, height: 60)
-                .background {
-                    if optionsOpen { Circle().fill(Color.white) } else { Circle().fill(.ultraThinMaterial) }
-                }
+                .background(.ultraThinMaterial, in: Circle())
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.22)))
                 .environment(\.colorScheme, .dark)
         }
         .buttonStyle(LiquidPressStyle(scale: 0.92))
-        .accessibilityLabel(optionsOpen ? "Close options" : "Controls")
+        .accessibilityLabel(dialOpen ? "Close controls" : "Controls")
         .accessibilityIdentifier("menuButton")
     }
 
@@ -566,11 +382,8 @@ struct CaptureBand: View {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { lean = 0 }
                 if finished == .slide { onSlide(.ended); return }
                 let dy = value.translation.height, dx = value.translation.width
-                let startX = value.startLocation.x
-                let inCorner = leftHanded ? startX < 84 : startX > width - 84
-                if dy < -36, abs(dy) > abs(dx) {
-                    if inCorner { onDial() } else { onOptions(true) }
-                } else if dy > 36, abs(dy) > abs(dx) { onOptions(false) }
+                if dy < -36, abs(dy) > abs(dx) { onDial(true) }
+                else if dy > 36, abs(dy) > abs(dx) { onDial(false) }
                 else if abs(dy) < 16, abs(dx) < 24, !blocked { onCapture() }
             }
     }
