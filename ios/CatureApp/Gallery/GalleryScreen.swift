@@ -40,23 +40,25 @@ struct GalleryScreen: View {
     @State private var importing = false
     @State private var toast: String?
     @State private var now = Date()
-    @State private var detent: PresentationDetent = .medium
+    // Opens tall, so the collage fills the screen in black; it can still be pulled down to half.
+    @State private var detent: PresentationDetent = .large
 
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
-    /// A contact sheet: edge to edge, 2 pt gaps. The gaps show `gutter` (dark grey, not black), which
-    /// keeps dark photographs apart without an outline round each one.
-    private let columns = [GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2)]
-    private let gutter = Color(hex: 0x1E1E20)
+    /// A pinboard collage on pure black: two columns, each photograph in its own shape, 4 pt black gaps,
+    /// soft corners. No grey anywhere.
+    private let columnCount = 2
+    private let gap: CGFloat = 4
+    private let tileCorner: CGFloat = 10
 
     var body: some View {
         NavigationStack {
             ZStack {
-                Theme.background.ignoresSafeArea()
+                Color.black.ignoresSafeArea()
                 content
             }
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.background, for: .navigationBar)
+            .toolbarBackground(Color.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar { toolbarContent }
             // The library is only photographs: no title bar.
@@ -80,7 +82,7 @@ struct GalleryScreen: View {
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
-        .presentationBackground(Theme.background)
+        .presentationBackground(Color.black)
         // What is picked belongs to the photographs on show.
         .onChange(of: filter) { _, _ in selection.removeAll() }
         .toast($toast)
@@ -171,11 +173,7 @@ struct GalleryScreen: View {
                                 .font(Theme.body(14)).foregroundStyle(Theme.secondary)
                                 .padding(.top, 60)
                         } else {
-                            LazyVGrid(columns: columns, spacing: 2) {
-                                ForEach(visible) { photo in cell(photo) }
-                            }
-                            .padding(.vertical, 2)
-                            .background(gutter)
+                            collage
                         }
                     }
                     .padding(.top, 6)
@@ -193,6 +191,23 @@ struct GalleryScreen: View {
                 .animation(.spring(response: 0.32, dampingFraction: 0.86), value: selection.isEmpty)
             }
         }
+    }
+
+    /// Photographs drop into whichever column is shortest, keeping their own shape.
+    private var collage: some View {
+        let shown = visible
+        let lanes = Masonry.columns(aspects: shown.map { Masonry.aspect(width: $0.width, height: $0.height) },
+                                    count: columnCount)
+        return HStack(alignment: .top, spacing: gap) {
+            ForEach(lanes.indices, id: \.self) { lane in
+                LazyVStack(spacing: gap) {
+                    ForEach(lanes[lane].map { shown[$0] }) { photo in cell(photo) }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+        }
+        .padding(.horizontal, gap)
+        .padding(.top, gap)
     }
 
     /// Filters and import, condensed into one menu button at the bottom right.
@@ -313,7 +328,7 @@ struct GalleryScreen: View {
     private func cell(_ photo: PhotoRecord) -> some View {
         let selected = selection.contains(photo.id)
         let picking = !selection.isEmpty
-        return LibraryTile(photo: photo, onHold: {
+        return LibraryTile(photo: photo, cornerRadius: tileCorner, onHold: {
             Haptics.tap()
             selection.insert(photo.id)
         }) {
@@ -334,7 +349,7 @@ struct GalleryScreen: View {
     }
 
     private func cellImage(_ photo: PhotoRecord, selected: Bool) -> some View {
-        PhotoThumbnail(photo: photo, aspect: 3.0 / 4.0)
+        PhotoThumbnail(photo: photo, aspect: CGFloat(Masonry.aspect(width: photo.width, height: photo.height)))
             .overlay(alignment: .topTrailing) {
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
@@ -345,11 +360,11 @@ struct GalleryScreen: View {
                         .padding(6)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-            // No outline: the grey gutter separates photographs. A white ring inside the edge marks a pick.
+            .clipShape(RoundedRectangle(cornerRadius: tileCorner, style: .continuous))
+            // No outline: black gaps separate photographs. A white ring inside the edge marks a pick.
             .overlay {
                 if selected {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.white, lineWidth: 3)
+                    RoundedRectangle(cornerRadius: tileCorner, style: .continuous).strokeBorder(Color.white, lineWidth: 3)
                 }
             }
     }
