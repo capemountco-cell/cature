@@ -534,6 +534,24 @@ final class AnalysisTests: XCTestCase {
         XCTAssertNotEqual(SceneIntelligence.autoEdits(for: .night, histogram: histogram(10)), EditParameters())
     }
 
+    func testNightAdaptationFollowsTheLightWhenExposureBrightensThePicture() {
+        // Auto exposure makes a night RAW look nearly normal; the measured light still says night.
+        let c = NightCalibration.standard
+        XCTAssertEqual(c.strength(meanLuma: 0.3), 0, accuracy: 1e-9)
+        XCTAssertEqual(c.strength(meanLuma: 0.3, sceneEV: 1.5), 1, accuracy: 1e-9)
+        let dusk = c.strength(meanLuma: 0.3, sceneEV: 4.5)
+        XCTAssertGreaterThan(dusk, 0); XCTAssertLessThan(dusk, 1)
+        // Bright light never undoes what a dark picture asks for, and an unknown exposure changes nothing.
+        XCTAssertEqual(c.strength(meanLuma: 0.02, sceneEV: 9), 1, accuracy: 1e-9)
+        XCTAssertEqual(c.strength(meanLuma: 0.15, sceneEV: nil), c.strength(meanLuma: 0.15), accuracy: 1e-12)
+        XCTAssertEqual(c.strength(meanLuma: 0.3, sceneEV: .nan), 0, accuracy: 1e-9)
+        let lit = histogram(80)
+        XCTAssertEqual(SceneIntelligence.autoEdits(for: .night, histogram: lit, sceneEV: 8), SceneIntelligence.autoEdits(for: .night, histogram: lit))
+        XCTAssertGreaterThan(SceneIntelligence.autoEdits(for: .night, histogram: lit, sceneEV: 2).shadows,
+                             SceneIntelligence.autoEdits(for: .night, histogram: lit).shadows)
+        XCTAssertEqual(SceneIntelligence.autoEdits(for: .street, histogram: lit, sceneEV: 1), EditParameters())
+    }
+
     func testNightAdaptationKeepsShadowsTheFilmWouldCrush() throws {
         let film = try XCTUnwrap(ProfileLibrary.profile(id: SceneIntelligence.recommendedProfiles(for: .night)[0]))
         let plain = LookLUT.bake(ResolvedLook(profile: film, edits: EditParameters()), source: .displayReferred, size: 33, gamut: .sRGB)

@@ -13,8 +13,9 @@ bench, renders every photo the way Silver renders a processed (HEIC/JPEG) captur
 baked 3D LUT the GPU uses, display-referred source, sRGB output. It then writes
 `work/report/report.md` and contact sheets. `sweep.py` grid-searches the calibration.
 
-Not covered: grain, halation and other spatial effects; RAW captures (scene-linear input);
-night sight's multi-frame capture. Those need photographs from the phone itself.
+RAW captures, multi-frame merges and grain are covered by the RAW mode below. Not covered:
+halation, Apple's RAW noise reduction (it can't run off the phone), and photographs from the
+phone itself.
 
 ## Measures (per photo, then averaged)
 
@@ -26,7 +27,8 @@ night sight's multi-frame capture. Those need photographs from the phone itself.
 | shadow_detail | tonal steps kept in the darkest 30%, relative to the input | ~1 |
 | noise_gain | fine-detail energy in flat dark areas, relative to the input | ~1 (above: amplified noise) |
 | cast | colour of near-neutral areas (Lab a/b distance from grey) | low |
-| cast_vs_ref | that colour against the properly exposed reference (LOL only) | low |
+| shadow_noise | the same fine-detail energy in absolute L units | low |
+| cast_vs_ref | that colour against the properly exposed reference (LOL, and Google's finished picture for RAW) | low |
 
 ## Results (December 2026)
 
@@ -47,3 +49,55 @@ shadows.
 Calibration chosen: shadows +0.25, toe -0.2 (shadowDensity), contrast 0, film strength 70%,
 scaled by how dark the scene is. Lifting harder (shadows +0.35, toe -0.5) brightened the dark
 rooms to 1.8 times the input and doubled the noise, so it was rejected.
+
+## RAW mode: public night bursts
+
+    python3 -I raw_prep.py <bursts> <refs> <work> [burst ...]   # decode, align, expose
+    python3 -I raw_bench.py <work> <refs>                        # render and score
+
+Ten high-ISO night bursts (ISO 439-2056) from Google's public HDR+ burst dataset
+(`gs://hdrplusdata/20171106_subset`; reachable with `gsutil`, never committed): the
+`payload_N00k.dng` frames of each burst, and `results_20171023/<burst>/` for the dataset's
+reference frame index and Google's own finished picture.
+
+`raw_prep.py` decodes with LibRaw: black level, demosaic, as-shot white balance and camera
+matrix, with no tone curve. That is the same split of work as Silver's `RAWDecoder`. It
+writes scene-linear Rec.2020 frames, aligns two neighbours to the reference by phase
+correlation, and computes the scene EV from the EXIF. HDR+ under-exposes every frame on
+purpose. An iPhone RAW is exposed by auto exposure, so each burst gets one gain (0.9-2.4x) that
+brings it to the median brightness of Google's finished picture, and the EV is corrected by
+that gain. The bench then does what the app does with a RAW: `preMatrix`, then the look LUT
+with the scene shaper. It also merges the three frames with `FusionMath.merge`, and adds the
+film's grain with the CPU copy of the Metal grain kernel.
+
+What it found: the night adaptation was keyed to the picture's brightness only. Auto exposure
+makes a night RAW look nearly normal (mean luma 0.15-0.33), so the adaptation stayed off and
+Night 800T crushed the shadows (one burst went from 5% to 37% pure black). The adaptation now
+also follows the light the camera measured. It is full strength at scene EV 2.5 and below,
+off at EV 6, and the darker of the two readings wins. A sweep of that range:
+
+| EV range | crushed | shadow detail | noise gain |
+|---|---|---|---|
+| off (picture only, before) | 9.7% | 0.97 | 0.86 |
+| 1.5-4.5 | 8.1% | 0.99 | 0.94 |
+| 2-5 | 7.2% | 0.99 | 0.96 |
+| **2.5-6 (chosen)** | 6.2% | 1.00 | 0.99 |
+| 3-7 | 5.6% | 1.00 | 1.00 |
+
+Wider ranges also reach dusk scenes harder. Chosen range, all ten bursts (8 detected as night,
+picked Night 800T; 2 dusk scenes at EV 5-5.6 as general):
+
+| | crushed | shadow detail | shadow noise (L) | cast vs Google |
+|---|---|---|---|---|
+| plain decode (before any look) | 1.6% | 1.00 | 3.37 | 6.9 |
+| Night 800T alone | 10.9% | 0.96 | 2.85 | 12.5 |
+| auto look, before this change | 9.7% | 0.97 | 2.90 | 10.6 |
+| auto look, single frame | 6.2% | 1.00 | 3.36 | 9.4 |
+| auto look, 3-frame merge | 6.5% | 1.06 | 2.26 | 8.4 |
+| auto look, 3-frame merge + grain | 6.5% | 1.06 | 2.34 | 8.4 |
+| Google's finished picture (10+ frames) | 11.4% | 1.09 | 1.41 | 0 |
+
+- The three-frame merge removes a third of the shadow noise (theory for three equal frames: 42%).
+- Grain adds about 3% to the shadow texture, so at night the noise is the sensor's, not the film's.
+- The remaining colour difference from Google is the film's own (Night 800T is a tungsten stock).
+- The darkest burst (black sky, EV 4) still goes to 29% pure black, the same as Google's picture.

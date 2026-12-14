@@ -90,9 +90,9 @@ final class CameraModel: ObservableObject {
 
     /// Applies the film Cature picked for `kind`, adapted to the scene (night scenes get their
     /// shadows back; see `NightCalibration`). Does not touch the user's own last choice.
-    private func applyAutoLook(for kind: SceneKind) {
+    private func applyAutoLook(for kind: SceneKind, sceneEV: Double?) {
         let picks = SceneIntelligence.recommendedProfiles(for: kind, favorites: settings.favoriteProfileIDs, usage: settings.profileUsage)
-        let adapted = SceneIntelligence.autoEdits(for: kind, histogram: histogram)
+        let adapted = SceneIntelligence.autoEdits(for: kind, histogram: histogram, sceneEV: sceneEV)
         guard let id = picks.first, let p = ProfileLibrary.profile(id: id),
               p.id != profile.id || recipeName != nil || edits != adapted else { return }
         profile = p; edits = adapted; recipeName = nil
@@ -143,7 +143,7 @@ final class CameraModel: ObservableObject {
         scene = kind
         if isAutoLookActive {
             suggestedProfileID = nil
-            if let settled = autoSelector.update(kind) { applyAutoLook(for: settled) }
+            if let settled = autoSelector.update(kind) { applyAutoLook(for: settled, sceneEV: ev) }
             return
         }
         autoSelector.reset()

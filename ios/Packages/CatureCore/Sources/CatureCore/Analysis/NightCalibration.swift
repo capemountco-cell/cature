@@ -9,6 +9,11 @@ import Foundation
 /// steps in the shadows. These edits keep the film's colour and character while giving the
 /// shadows back; they scale with how dark the scene is, so a lit street changes less than a
 /// dark room.
+///
+/// "How dark" is read two ways, and the darker reading wins: from the picture (mean luma) and
+/// from the light the camera measured (scene EV). Auto exposure brightens a night picture, so
+/// on public RAW night bursts exposed like an iPhone would expose them the picture alone read
+/// as nearly normal (mean luma 0.15-0.33) and the film still crushed the shadows.
 public struct NightCalibration: Equatable, Sendable {
     /// Lifts the darkest stops (EditParameters.shadows).
     public var shadows: Double
@@ -23,25 +28,30 @@ public struct NightCalibration: Equatable, Sendable {
     /// Mean display luma at and above which no adaptation is applied, and at and below which all of it is.
     public var lightLuma: Double
     public var darkLuma: Double
+    /// Scene EV (ISO 100) at and above which the light reading asks for no adaptation, and at and below which it asks for all of it.
+    public var lightEV: Double
+    public var darkEV: Double
 
     public init(shadows: Double, shadowDensity: Double, contrast: Double, intensity: Double, brightness: Double,
-                lightLuma: Double = 0.22, darkLuma: Double = 0.06) {
+                lightLuma: Double = 0.22, darkLuma: Double = 0.06, lightEV: Double = 6, darkEV: Double = 2.5) {
         self.shadows = shadows; self.shadowDensity = shadowDensity; self.contrast = contrast
         self.intensity = intensity; self.brightness = brightness
         self.lightLuma = lightLuma; self.darkLuma = darkLuma
+        self.lightEV = lightEV; self.darkEV = darkEV
     }
 
     public static let standard = NightCalibration(shadows: 0.25, shadowDensity: -0.2, contrast: 0, intensity: 0.7, brightness: 0)
 
-    /// 0 for a normally lit frame, 1 for a very dark one.
-    public func strength(meanLuma: Double) -> Double {
-        guard lightLuma > darkLuma else { return 1 }
-        return 1 - smoothstep(darkLuma, lightLuma, meanLuma)
+    /// 0 for a normally lit frame, 1 for a very dark one. `sceneEV` is nil when the camera's exposure isn't known.
+    public func strength(meanLuma: Double, sceneEV: Double? = nil) -> Double {
+        let picture = lightLuma > darkLuma ? 1 - smoothstep(darkLuma, lightLuma, meanLuma) : 1
+        guard let ev = sceneEV, ev.isFinite, lightEV > darkEV else { return picture }
+        return max(picture, 1 - smoothstep(darkEV, lightEV, ev))
     }
 
     /// The edits auto look applies on top of the film it picked for a night scene.
-    public func edits(meanLuma: Double) -> EditParameters {
-        let k = strength(meanLuma: meanLuma)
+    public func edits(meanLuma: Double, sceneEV: Double? = nil) -> EditParameters {
+        let k = strength(meanLuma: meanLuma, sceneEV: sceneEV)
         var e = EditParameters()
         e.shadows = shadows * k
         e.shadowDensity = shadowDensity * k
@@ -54,8 +64,9 @@ public struct NightCalibration: Equatable, Sendable {
 
 public extension SceneIntelligence {
     /// Edits auto look applies with the film it picks. Only night scenes are adapted.
-    static func autoEdits(for scene: SceneKind, histogram: Histogram, calibration: NightCalibration = .standard) -> EditParameters {
+    static func autoEdits(for scene: SceneKind, histogram: Histogram, sceneEV: Double? = nil,
+                          calibration: NightCalibration = .standard) -> EditParameters {
         guard scene == .night, histogram.sampleCount > 0 else { return EditParameters() }
-        return calibration.edits(meanLuma: histogram.meanLuma)
+        return calibration.edits(meanLuma: histogram.meanLuma, sceneEV: sceneEV)
     }
 }

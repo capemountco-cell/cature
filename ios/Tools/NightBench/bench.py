@@ -52,6 +52,7 @@ def metrics(inp, out, ref=None):
         "clipped_in": float((inp >= 254).any(axis=-1).mean()),
         "shadow_detail": min(2.0, entropy(Lo, shadows) / max(0.5, entropy(Li, shadows))),  # tonal levels kept in the darkest 30%
         "noise_gain": float(hp_o[flat].std() / max(1e-6, hp_i[flat].std())),       # >1: the look makes shadow noise stronger
+        "shadow_noise": float(hp_o[flat].std()),        # absolute fine-scale variation (L units) in flat shadows
         "cast": float(np.hypot(ao[neutral].mean(), bo[neutral].mean())) if neutral.any() else float("nan"),
         "cast_in": float(np.hypot(ai[neutral].mean(), bi[neutral].mean())) if neutral.any() else float("nan"),
         "cast_ab": [float(ao[neutral].mean()), float(bo[neutral].mean())] if neutral.any() else None,
