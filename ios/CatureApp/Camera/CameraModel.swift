@@ -205,20 +205,23 @@ final class CameraModel: ObservableObject {
                 Haptics.warning()
                 self.toast = error.localizedDescription
             case .success(let capture):
-                do {
-                    let photo = try self.darkroom.ingest(capture, profile: profile, edits: edits, roll: roll)
-                    self.lastPhotoID = photo.id
-                    self.settings.noteUse(of: profile.id)
-                    if let reason = capture.fallbackReason { self.toast = reason }
-                    if let roll, !roll.state.canExpose {
-                        self.toast = "Roll finished: \(roll.name)"
-                        self.reloadRoll()
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    do {
+                        let photo = try await self.darkroom.ingestInBackground(capture, profile: profile, edits: edits, roll: roll)
+                        self.lastPhotoID = photo.id
+                        self.settings.noteUse(of: profile.id)
+                        if let reason = capture.fallbackReason { self.toast = reason }
+                        if let roll, !roll.state.canExpose {
+                            self.toast = "Roll finished: \(roll.name)"
+                            self.reloadRoll()
+                        }
+                        self.onPhotoSaved?(photo)
+                        self.copyToCameraRollIfWanted(photo)
+                    } catch {
+                        Haptics.warning()
+                        self.toast = error.localizedDescription
                     }
-                    self.onPhotoSaved?(photo)
-                    self.copyToCameraRollIfWanted(photo)
-                } catch {
-                    Haptics.warning()
-                    self.toast = error.localizedDescription
                 }
             }
         }

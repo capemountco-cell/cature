@@ -35,6 +35,14 @@ final class LibraryTests: XCTestCase {
         CaptureResult(frames: [CapturedFrame(data: try jpeg(), isRAW: false, bias: 0)], format: .processedHEIC, mode: .standard)
     }
 
+    func testBackgroundIngestKeepsTheOriginalByteForByte() async throws {
+        let c = try capture()
+        let photo = try await darkroom.ingestInBackground(c, profile: ProfileLibrary.defaultProfile, edits: EditParameters(), roll: nil)
+        let stored = try Data(contentsOf: darkroom.store.originalURL(photo.originals[0]))
+        XCTAssertEqual(stored, c.frames[0].data)
+        XCTAssertEqual(photo.captureFormat, .processedHEIC)
+    }
+
     func testIngestKeepsTheOriginalByteForByte() throws {
         let c = try capture()
         let photo = try darkroom.ingest(c, profile: ProfileLibrary.defaultProfile, edits: EditParameters(), roll: nil)

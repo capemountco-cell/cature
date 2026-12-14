@@ -95,6 +95,8 @@ targets:
         MTLLINKER_FLAGS: -cikernel
         SWIFT_EMIT_LOC_STRINGS: "NO"
         ENABLE_PREVIEWS: "YES"
+        # Lets Swift catch the Objective-C exceptions AVFoundation raises (CatureApp/Support/ObjCException.m).
+        SWIFT_OBJC_BRIDGING_HEADER: CatureApp/Support/Cature-Bridging-Header.h
       configs:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: -O

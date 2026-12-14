@@ -22,12 +22,13 @@ struct CameraLens: Identifiable, Equatable {
 }
 
 enum CameraError: LocalizedError {
-    case notReady, busy, noData, capture(String)
+    case notReady, busy, noData, refused, capture(String)
     var errorDescription: String? {
         switch self {
         case .notReady: return "The camera isn't ready yet."
         case .busy: return "Still saving the previous photograph."
         case .noData: return "The camera returned no image data."
+        case .refused: return "The camera couldn't take that photo. Try again."
         case .capture(let m): return m
         }
     }
@@ -338,9 +339,28 @@ final class CameraEngine: NSObject, ObservableObject {
     }
 
     func setZoom(_ factor: CGFloat) {
+        guard factor.isFinite else { return }
         let z = min(max(1, factor), maxZoom)
         zoomFactor = z
-        withDevice { $0.videoZoomFactor = z }
+        withDevice { d in
+            // `maxZoom` can be a lens behind after a switch; clamp to what this camera allows now.
+            let v = Self.clampZoom(z, min: d.minAvailableVideoZoomFactor, max: min(d.maxAvailableVideoZoomFactor, d.activeFormat.videoMaxZoomFactor))
+            if let e = ObjC.attempt({ d.videoZoomFactor = v }) { CameraEngine.log("zoom refused: \(e.reason ?? e.name.rawValue)") }
+        }
+    }
+
+    /// A zoom factor the camera will accept: finite and inside its range.
+    static func clampZoom(_ z: CGFloat, min lo: CGFloat, max hi: CGFloat) -> CGFloat {
+        let lo = lo.isFinite && lo > 0 ? lo : 1
+        let hi = hi.isFinite ? Swift.max(hi, lo) : lo
+        guard z.isFinite else { return lo }
+        return Swift.min(Swift.max(z, lo), hi)
+    }
+
+    static func log(_ message: String) {
+        #if DEBUG
+        print("[Camera] \(message)")
+        #endif
     }
 
     // MARK: Exposure, focus, white balance
@@ -487,7 +507,22 @@ final class CameraEngine: NSObject, ObservableObject {
         let userBias = readout.bias
 
         sessionQueue.async { [weak self] in
-            guard let self, let device = self.device else { return }
+            guard let self else { return }
+            guard let device = self.device else {
+                DispatchQueue.main.async { self.isCapturing = false; completion(.failure(CameraError.notReady)) }
+                return
+            }
+            // The photo output needs a live video connection, or capturePhoto raises.
+            guard let photoConnection = self.photoOutput.connection(with: .video), photoConnection.isEnabled, photoConnection.isActive else {
+                DispatchQueue.main.async { self.isCapturing = false; completion(.failure(CameraError.notReady)) }
+                return
+            }
+            // What the camera supports right now. Zooming can move a multi-lens camera onto another
+            // lens, and the RAW formats and bracket size read when the lens was chosen can be stale.
+            let rawNow = Set(self.photoOutput.availableRawPhotoPixelFormatTypes)
+            let bayer = self.bayerFormat.flatMap { rawNow.contains($0) ? $0 : nil }
+            let proRAW = self.proRAWFormat.flatMap { rawNow.contains($0) ? $0 : nil }
+            let bracketFits = plan.bracketBiases.count >= 2 && self.photoOutput.maxBracketedCapturePhotoCount >= plan.bracketBiases.count
             // Let autofocus finish before the exposure, for up to 0.7 s, so a press mid-hunt is still sharp.
             var waits = 0
             while device.focusMode != .locked, device.isAdjustingFocus, waits < 14 {
@@ -501,7 +536,7 @@ final class CameraEngine: NSObject, ObservableObject {
             var reason = plan.fallbackReason
             let settings: AVCapturePhotoSettings
             switch format {
-            case .bracketedRAW where self.bayerFormat != nil:
+            case .bracketedRAW where bayer != nil && bracketFits:
                 let bracket: [AVCaptureBracketedStillImageSettings]
                 if manual {
                     let f = device.activeFormat
@@ -517,40 +552,34 @@ final class CameraEngine: NSObject, ObservableObject {
                         return AVCaptureAutoExposureBracketedStillImageSettings.autoExposureSettings(exposureTargetBias: v)
                     }
                 }
-                let s = AVCapturePhotoBracketSettings(rawPixelFormatType: self.bayerFormat!, processedFormat: nil, bracketedSettings: bracket)
+                let s = AVCapturePhotoBracketSettings(rawPixelFormatType: bayer!, processedFormat: nil, bracketedSettings: bracket)
                 s.isLensStabilizationEnabled = self.photoOutput.isLensStabilizationDuringBracketedCaptureSupported
                 settings = s
-            case .bayerRAW where self.bayerFormat != nil:
+            case .bayerRAW where bayer != nil, .bracketedRAW where bayer != nil:
+                if format == .bracketedRAW { reason = reason ?? "This lens can't take a bracket right now, so one RAW frame was kept." }
                 format = .bayerRAW
-                settings = AVCapturePhotoSettings(rawPixelFormatType: self.bayerFormat!)
-            case .proRAW where self.proRAWFormat != nil:
-                settings = AVCapturePhotoSettings(rawPixelFormatType: self.proRAWFormat!)
-                settings.photoQualityPrioritization = .quality
+                settings = AVCapturePhotoSettings(rawPixelFormatType: bayer!)
+            case .proRAW where proRAW != nil:
+                settings = AVCapturePhotoSettings(rawPixelFormatType: proRAW!)
+                settings.photoQualityPrioritization = self.qualityPrioritization
             default:
                 if format != .processedHEIC { reason = reason ?? "RAW capture wasn't available for this shot." }
                 format = .processedHEIC
-                if self.photoOutput.availablePhotoCodecTypes.contains(.hevc) {
-                    settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
-                } else {
-                    settings = AVCapturePhotoSettings()
-                }
-                settings.photoQualityPrioritization = .quality
+                settings = self.processedSettings()
             }
             if format != .bracketedRAW, self.photoOutput.supportedFlashModes.contains(flash) { settings.flashMode = flash }
-            if let connection = self.photoOutput.connection(with: .video) {
-                let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture ?? 90
-                if connection.isVideoMirroringSupported {
-                    connection.automaticallyAdjustsVideoMirroring = false
-                    connection.isVideoMirrored = device.position == .front
-                }
-                if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
+            let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture ?? 90
+            if photoConnection.isVideoMirroringSupported {
+                photoConnection.automaticallyAdjustsVideoMirroring = false
+                photoConnection.isVideoMirrored = device.position == .front
             }
+            if photoConnection.isVideoRotationAngleSupported(angle) { photoConnection.videoRotationAngle = angle }
 
             let nominal = plan.bracketBiases
             let processor = CaptureProcessor(
                 willCapture: { [weak self] in DispatchQueue.main.async { self?.onShutter?() } },
                 completion: { [weak self] processor in
-                    self?.sessionQueue.async { self?.processors[settings.uniqueID] = nil }
+                    self?.sessionQueue.async { self?.processors = self?.processors.filter { $0.value !== processor } ?? [:] }
                     if processor.frames.isEmpty {
                         finish(.failure(processor.error ?? CameraError.noData)); return
                     }
@@ -574,8 +603,37 @@ final class CameraEngine: NSObject, ObservableObject {
                     finish(.success(result))
                 })
             self.processors[settings.uniqueID] = processor
-            self.photoOutput.capturePhoto(with: settings, delegate: processor)
+            guard let refused = ObjC.attempt({ self.photoOutput.capturePhoto(with: settings, delegate: processor) }) else { return }
+            // The camera refused the request. Never crash for it: take an ordinary photograph instead.
+            self.processors[settings.uniqueID] = nil
+            CameraEngine.log("capture refused (\(format.rawValue)): \(refused.reason ?? refused.name.rawValue)")
+            guard format != .processedHEIC else { finish(.failure(CameraError.refused)); return }
+            format = .processedHEIC
+            reason = "RAW wasn't available for this shot, so it was taken as HEIC."
+            let fallback = self.processedSettings()
+            if self.photoOutput.supportedFlashModes.contains(flash) { fallback.flashMode = flash }
+            self.processors[fallback.uniqueID] = processor
+            if let again = ObjC.attempt({ self.photoOutput.capturePhoto(with: fallback, delegate: processor) }) {
+                self.processors[fallback.uniqueID] = nil
+                CameraEngine.log("fallback capture refused: \(again.reason ?? again.name.rawValue)")
+                finish(.failure(CameraError.refused))
+            }
         }
+    }
+
+    /// Settings for an ordinary processed photograph (HEIC where available).
+    private func processedSettings() -> AVCapturePhotoSettings {
+        let s = photoOutput.availablePhotoCodecTypes.contains(.hevc)
+            ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+            : AVCapturePhotoSettings()
+        s.photoQualityPrioritization = qualityPrioritization
+        return s
+    }
+
+    /// Never above what the output was configured for: asking for more raises.
+    private var qualityPrioritization: AVCapturePhotoOutput.QualityPrioritization {
+        photoOutput.maxPhotoQualityPrioritization.rawValue >= AVCapturePhotoOutput.QualityPrioritization.quality.rawValue
+            ? .quality : photoOutput.maxPhotoQualityPrioritization
     }
 }
 

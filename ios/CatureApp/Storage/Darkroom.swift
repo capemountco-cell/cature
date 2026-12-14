@@ -96,9 +96,27 @@ final class Darkroom: ObservableObject {
     /// Saves a capture: originals first (atomically), then the database row, then renders in the background.
     @discardableResult
     func ingest(_ capture: CaptureResult, profile: FilmProfile, edits: EditParameters, roll: FilmRollRecord?) throws -> PhotoRecord {
+        let id = UUID()
+        let (names, bytes) = try Darkroom.writeOriginals(capture, id: id, store: store)
+        return record(capture, id: id, names: names, bytes: bytes, profile: profile, edits: edits, roll: roll)
+    }
+
+    /// Same as `ingest`, with the originals (often tens of megabytes of RAW) written off the
+    /// main thread so the camera stays responsive right after the shutter.
+    @discardableResult
+    func ingestInBackground(_ capture: CaptureResult, profile: FilmProfile, edits: EditParameters, roll: FilmRollRecord?) async throws -> PhotoRecord {
+        let id = UUID()
+        let store = self.store
+        let (names, bytes) = try await Task.detached(priority: .userInitiated) {
+            try Darkroom.writeOriginals(capture, id: id, store: store)
+        }.value
+        return record(capture, id: id, names: names, bytes: bytes, profile: profile, edits: edits, roll: roll)
+    }
+
+    /// Writes a capture's frames atomically: all of them, or none. Any thread.
+    nonisolated private static func writeOriginals(_ capture: CaptureResult, id: UUID, store: PhotoStore) throws -> ([String], Int64) {
         guard store.hasRoomForCapture else { throw DarkroomError.storageFull }
         guard !capture.frames.isEmpty else { throw DarkroomError.unreadable }
-        let id = UUID()
         var names: [String] = []
         var bytes: Int64 = 0
         do {
@@ -111,6 +129,11 @@ final class Darkroom: ObservableObject {
             store.deleteOriginals(names)
             throw DarkroomError.storageFull
         }
+        return (names, bytes)
+    }
+
+    private func record(_ capture: CaptureResult, id: UUID, names: [String], bytes: Int64,
+                        profile: FilmProfile, edits: EditParameters, roll: FilmRollRecord?) -> PhotoRecord {
         let photo = PhotoRecord(id: id, capturedAt: capture.capturedAt, originalNames: names, bracketBiases: capture.frames.map(\.bias),
                                 format: capture.format, mode: capture.mode, profile: profile, edits: edits, byteSize: bytes)
         photo.iso = capture.iso
