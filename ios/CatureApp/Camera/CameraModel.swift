@@ -73,7 +73,7 @@ final class CameraModel: ObservableObject {
     /// A film chosen by hand. This is the user's decision, so it switches automatic selection off.
     func select(profile p: FilmProfile) {
         guard !isLookLocked else { toast = "This roll is loaded with \(profile.name). Rewind it to change film."; return }
-        if settings.autoLook { settings.autoLook = false; toast = "Auto look is off. You're choosing the film." }
+        if settings.autoLook { settings.autoLook = false; toast = "Auto look paused. You're choosing the film." }
         profile = p; edits = EditParameters(); recipeName = nil
         settings.selectedProfileID = p.id
         pushLook()
@@ -84,7 +84,7 @@ final class CameraModel: ObservableObject {
         guard !isLookLocked else { toast = "This roll's look is locked until you rewind it."; return }
         autoSelector.reset()
         edits = EditParameters(); recipeName = nil
-        settings.autoLook = true
+        settings.setAutoLookByUser(true)
         toast = "Auto look is on. Silver picks the film for each scene."
     }
 

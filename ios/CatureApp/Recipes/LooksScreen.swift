@@ -104,11 +104,11 @@ struct LooksScreen: View {
         }
     }
 
-    /// Lets Cature choose the film. Picking any film below turns it off again.
+    /// Lets Cature choose the film. Picking any film below pauses it until Silver is next opened.
     private var autoCard: some View {
         Card {
             Toggle(isOn: Binding(get: { camera.isAutoLookActive },
-                                 set: { on in if on { camera.enableAutoLook() } else { settings.autoLook = false } })) {
+                                 set: { on in if on { camera.enableAutoLook() } else { settings.setAutoLookByUser(false) } })) {
                 HStack(spacing: 12) {
                     Image(systemName: "sparkles").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.amber)
                         .frame(width: 32)

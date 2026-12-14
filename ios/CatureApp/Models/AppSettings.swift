@@ -26,7 +26,14 @@ final class AppSettings: ObservableObject {
     /// Either volume button takes the photograph while the camera is on screen.
     @Published var volumeButtonsCapture: Bool { didSet { d.set(volumeButtonsCapture, forKey: "volumeButtonsCapture") } }
     /// Cature picks the film for the scene in front of the lens. Turned off by choosing a film by hand.
-    @Published var autoLook: Bool { didSet { d.set(autoLook, forKey: "autoLook") } }
+    /// Silver picks the film. On every launch unless switched off in Settings or Looks; picking a
+    /// film by hand turns it off only until Silver is next opened.
+    @Published var autoLook: Bool
+    /// Sets the switch as the user's own lasting choice (the Settings and Looks toggles).
+    func setAutoLookByUser(_ on: Bool) {
+        autoLook = on
+        d.set(!on, forKey: "autoLookSwitchedOff")
+    }
     @Published var sceneSuggestions: Bool { didSet { d.set(sceneSuggestions, forKey: "sceneSuggestions") } }
     @Published var dateStamp: DateStampStyle { didSet { d.set(dateStamp.rawValue, forKey: "dateStamp") } }
     @Published var hasOnboarded: Bool { didSet { d.set(hasOnboarded, forKey: "hasOnboarded") } }
@@ -52,7 +59,9 @@ final class AppSettings: ObservableObject {
         leftHanded = d.bool(forKey: "leftHanded")
         advancedDial = d.bool(forKey: "advancedDial")
         volumeButtonsCapture = d.object(forKey: "volumeButtonsCapture") as? Bool ?? true
-        autoLook = d.object(forKey: "autoLook") as? Bool ?? true
+        // On by default. Only an explicit switch-off is remembered; the old "autoLook" key also stored
+        // the off that picking a film by hand causes, so it is no longer read.
+        autoLook = !d.bool(forKey: "autoLookSwitchedOff")
         sceneSuggestions = d.object(forKey: "sceneSuggestions") as? Bool ?? true
         dateStamp = DateStampStyle(rawValue: d.string(forKey: "dateStamp") ?? "") ?? .off
         hasOnboarded = d.bool(forKey: "hasOnboarded")

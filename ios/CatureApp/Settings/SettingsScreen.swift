@@ -44,8 +44,8 @@ struct SettingsScreen: View {
                             toggle("Level", $settings.showLevel)
                             toggle("Highlight zebras", $settings.showZebras, note: "Stripes over areas about to clip.")
                             toggle("Focus peaking", $settings.showFocusPeaking)
-                            toggle("Choose the look for me", $settings.autoLook,
-                                   note: "Silver reads the scene on this iPhone and picks the film. Nothing is uploaded. Choosing a film yourself turns this off.")
+                            toggle("Choose the look for me", Binding(get: { settings.autoLook }, set: { settings.setAutoLookByUser($0) }),
+                                   note: "On by default. Silver reads the scene on this iPhone and picks the film. Nothing is uploaded. Choosing a film yourself pauses this until you next open Silver.")
                             toggle("Scene suggestions", $settings.sceneSuggestions, note: "When you choose films yourself, Silver offers a suggestion you can tap. Analysed on this device.")
                         }
                     }
