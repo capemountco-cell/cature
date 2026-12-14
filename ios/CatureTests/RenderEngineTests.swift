@@ -46,9 +46,13 @@ final class RenderEngineTests: XCTestCase {
                 let scene = SceneImage(image: solid(s), kind: .sceneLinear, fullSize: CGSize(width: 32, height: 32))
                 let gpu = readLinear(LookRenderer.shared.render(scene, look: look, options: options))
                 let cpu = look.render(s)
-                XCTAssertEqual(gpu.x, cpu.x, accuracy: 0.03, "\(id) R for \(s)")
-                XCTAssertEqual(gpu.y, cpu.y, accuracy: 0.03, "\(id) G for \(s)")
-                XCTAssertEqual(gpu.z, cpu.z, accuracy: 0.03, "\(id) B for \(s)")
+                // Compared in display-encoded units (gamma 2.2), the same measure the core
+                // package uses for its LUT accuracy budget; linear differences near white
+                // overstate what is visible.
+                func enc(_ v: Double) -> Double { pow(max(v, 0), 1 / 2.2) }
+                XCTAssertEqual(enc(gpu.x), enc(cpu.x), accuracy: 0.03, "\(id) R for \(s)")
+                XCTAssertEqual(enc(gpu.y), enc(cpu.y), accuracy: 0.03, "\(id) G for \(s)")
+                XCTAssertEqual(enc(gpu.z), enc(cpu.z), accuracy: 0.03, "\(id) B for \(s)")
             }
         }
     }

@@ -20,7 +20,10 @@ final class LibraryTests: XCTestCase {
     }
 
     private func jpeg() throws -> Data {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 48))
+        // Scale 1 so the file is 64 x 48 pixels whatever the simulator's screen scale is.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 48), format: format)
         let image = renderer.image { ctx in
             UIColor.orange.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
             UIColor.blue.setFill(); ctx.fill(CGRect(x: 10, y: 10, width: 20, height: 20))

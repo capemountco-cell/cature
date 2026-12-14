@@ -57,7 +57,7 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
     }
 
     /// Verified by `RenderEngineTests.testViewfinderDestinationIsUpright`.
-    static let flipsDestination = false
+    static let flipsDestination = true
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
