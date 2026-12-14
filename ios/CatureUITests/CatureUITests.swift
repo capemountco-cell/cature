@@ -91,10 +91,7 @@ final class CatureUITests: XCTestCase {
         let library = app.buttons["galleryButton"]
         XCTAssertTrue(library.waitForExistence(timeout: 30))
         library.tap()
-        let camera = app.buttons["libraryCamera"]
-        XCTAssertTrue(camera.waitForExistence(timeout: 10), "The library should open with its Camera button")
-        camera.tap()
-        XCTAssertTrue(library.waitForExistence(timeout: 10), "Camera should close the library")
+        XCTAssertTrue(app.buttons["libraryImport"].waitForExistence(timeout: 10), "The library should open with its Import button")
     }
 
     func testLooksListsFilms() {

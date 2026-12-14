@@ -35,6 +35,7 @@ struct GalleryScreen: View {
     @State private var importing = false
     @State private var toast: String?
     @State private var now = Date()
+    @State private var detent: PresentationDetent = .medium
 
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
     private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
@@ -65,6 +66,13 @@ struct GalleryScreen: View {
             }
         }
         .tint(Theme.champagne)
+        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
+        .presentationBackground(Theme.background)
+        // A photograph, or picking several, needs the room: go to full height.
+        .onChange(of: path) { _, open in if !open.isEmpty { detent = .large } }
+        .onChange(of: selecting) { _, on in if on { detent = .large } }
         .toast($toast)
         .onReceive(clock) { now = $0 }
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickerItems, maxSelectionCount: 20,
@@ -241,28 +249,33 @@ struct GalleryScreen: View {
             }
     }
 
-    /// Thumb-zone actions: back to the camera, import, select.
+    /// Thumb-zone actions that belong to the library: import and select.
+    /// Pulling the sheet down returns to the camera, so there is no Camera button.
     private var bottomBar: some View {
         HStack(spacing: 10) {
-            Button { dismiss() } label: { Label("Camera", systemImage: "camera.fill") }
-                .buttonStyle(ThumbPillButtonStyle(primary: true, height: 60))
-                .accessibilityHint("Closes the library")
-                .accessibilityIdentifier("libraryCamera")
             Menu {
                 Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
                 Button { showFileImporter = true } label: { Label("Import from Files", systemImage: "folder") }
             } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .semibold))
+                Label("Import", systemImage: "plus")
+                    .font(Theme.body(17, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                    .frame(width: 64, height: 64)
-                    .background(Circle().fill(Theme.frost))
+                    .frame(maxWidth: .infinity, minHeight: 62)
+                    .background(Capsule().fill(Theme.frost))
+                    .contentShape(Capsule())
             }
-            .accessibilityLabel("Import")
+            .accessibilityIdentifier("libraryImport")
             if !photos.isEmpty {
-                Button("Select") { selecting = true; selection.removeAll() }
-                    .buttonStyle(ThumbPillButtonStyle(primary: false))
-                    .frame(maxWidth: 120)
+                Button { selecting = true; selection.removeAll() } label: {
+                    Text("Select")
+                        .font(Theme.body(17, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity, minHeight: 62)
+                        .background(Capsule().fill(Theme.frost))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("librarySelect")
             }
         }
         .padding(8)
@@ -270,6 +283,7 @@ struct GalleryScreen: View {
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
         .environment(\.colorScheme, .dark)
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
+        .accessibilityAction(named: "Close library") { dismiss() }
     }
 
     private var selectionBar: some View {
