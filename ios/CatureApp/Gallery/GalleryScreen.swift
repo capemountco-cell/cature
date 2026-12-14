@@ -37,7 +37,7 @@ struct GalleryScreen: View {
     @State private var now = Date()
 
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
-    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+    private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -50,6 +50,11 @@ struct GalleryScreen: View {
             .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar { toolbarContent }
+            // The library is only photographs; the bar appears while selecting, to show the count.
+            .toolbar(selecting ? .visible : .hidden, for: .navigationBar)
+            .overlay(alignment: .top) {
+                if importing && !selecting { ProgressView().tint(Theme.champagne).padding(.top, 8) }
+            }
             .navigationDestination(for: UUID.self) { id in
                 if let photo = photos.first(where: { $0.id == id }) {
                     PhotoDetailScreen(photo: photo, among: visible)
@@ -78,7 +83,7 @@ struct GalleryScreen: View {
             ExportSheet(photos: item.photos)
         }
         .confirmationDialog(deleteTitle, isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { deleteSelected() }
+            Button(selection.isEmpty ? "Delete all" : "Delete", role: .destructive) { deleteSelected() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The originals and every edit are removed from this iPhone. This can't be undone.")
@@ -107,7 +112,10 @@ struct GalleryScreen: View {
     private var selectedPhotos: [PhotoRecord] { visible.filter { selection.contains($0.id) } }
 
     private var deleteTitle: String {
-        selection.count == 1 ? "Delete this photograph?" : "Delete \(selection.count) photographs?"
+        if selection.isEmpty {
+            return visible.count == 1 ? "Delete this photograph?" : "Delete all \(visible.count) photographs?"
+        }
+        return selection.count == 1 ? "Delete this photograph?" : "Delete \(selection.count) photographs?"
     }
 
     private var waitingMessage: String {
@@ -137,19 +145,20 @@ struct GalleryScreen: View {
             }
         } else {
             VStack(spacing: 0) {
-                filterBar
                 ScrollView {
                     VStack(spacing: 2) {
+                        // Filters sit above the first row and scroll away with it.
+                        filterBar
                         if !waiting.isEmpty && filter == .all { developingTile }
                         if visible.isEmpty {
                             Text(waiting.isEmpty || filter != .all ? "Nothing matches this filter." : "Your photographs are still developing.")
                                 .font(Theme.body(14)).foregroundStyle(Theme.secondary)
                                 .padding(.top, 60)
                         } else {
-                            LazyVGrid(columns: columns, spacing: 8) {
+                            LazyVGrid(columns: columns, spacing: 6) {
                                 ForEach(visible) { photo in cell(photo) }
                             }
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 6)
                         }
                     }
                     .padding(.bottom, 20)
@@ -217,30 +226,18 @@ struct GalleryScreen: View {
 
     private func cellImage(_ photo: PhotoRecord, selected: Bool) -> some View {
         PhotoThumbnail(photo: photo, aspect: 3.0 / 4.0)
-            .overlay(alignment: .topLeading) {
-                if photo.captureFormat.isRAW {
-                    Text("RAW").font(Theme.label(8, weight: .bold)).foregroundStyle(Theme.text)
-                        .padding(.horizontal, 4).padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.55)))
-                        .padding(5)
-                }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if photo.isFavorite {
-                    Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Theme.amber).padding(6)
-                }
-            }
             .overlay(alignment: .topTrailing) {
                 if selecting {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 20))
-                        .foregroundStyle(selected ? Theme.amber : Theme.text.opacity(0.8))
+                        .foregroundStyle(selected ? Color.white : Theme.text.opacity(0.85))
+                        .shadow(color: .black.opacity(0.5), radius: 2)
                         .padding(6)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
-                if selected { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.amber, lineWidth: 3) }
+                if selected { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white, lineWidth: 3) }
             }
     }
 
@@ -250,6 +247,7 @@ struct GalleryScreen: View {
             Button { dismiss() } label: { Label("Camera", systemImage: "camera.fill") }
                 .buttonStyle(ThumbPillButtonStyle(primary: true, height: 60))
                 .accessibilityHint("Closes the library")
+                .accessibilityIdentifier("libraryCamera")
             Menu {
                 Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
                 Button { showFileImporter = true } label: { Label("Import from Files", systemImage: "folder") }
@@ -286,6 +284,34 @@ struct GalleryScreen: View {
             }
             .buttonStyle(ThumbPillButtonStyle(primary: true))
             .disabled(selection.isEmpty)
+            deleteButton
+        }
+        .padding(8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
+        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
+    }
+
+    /// With nothing picked this deletes everything on show; otherwise only what is picked.
+    @ViewBuilder private var deleteButton: some View {
+        if selection.isEmpty {
+            Button { confirmDelete = true } label: {
+                Text("Delete all")
+                    .font(Theme.body(16, weight: .semibold))
+                    .foregroundStyle(Theme.danger)
+                    .lineLimit(1)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 64)
+                    .background(Capsule().fill(Theme.frost))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(visible.isEmpty)
+            .opacity(visible.isEmpty ? 0.4 : 1)
+            .accessibilityHint("Deletes every photograph shown. Asks first.")
+            .accessibilityIdentifier("deleteAll")
+        } else {
             Button { confirmDelete = true } label: {
                 Image(systemName: "trash")
                     .font(.system(size: 20, weight: .semibold))
@@ -293,15 +319,8 @@ struct GalleryScreen: View {
                     .frame(width: 64, height: 64)
                     .background(Circle().fill(Theme.frost))
             }
-            .disabled(selection.isEmpty)
-            .opacity(selection.isEmpty ? 0.4 : 1)
             .accessibilityLabel("Delete selected")
         }
-        .padding(8)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
-        .environment(\.colorScheme, .dark)
-        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
     }
 
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
@@ -313,7 +332,7 @@ struct GalleryScreen: View {
     // MARK: Actions
 
     private func deleteSelected() {
-        let doomed = selectedPhotos
+        let doomed: [PhotoRecord] = selection.isEmpty ? visible : selectedPhotos
         selection.removeAll()
         selecting = false
         darkroom.delete(doomed)

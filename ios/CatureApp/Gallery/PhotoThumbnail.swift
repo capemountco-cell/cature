@@ -128,7 +128,7 @@ struct LibraryTile<Content: View>: View {
                 .overlay(alignment: .bottom) {
                     if revealing { OriginalLookBadge(loading: original == nil).padding(8).transition(.opacity) }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .animation(.easeOut(duration: 0.15), value: revealing)
                 .animation(.easeOut(duration: 0.15), value: original != nil)
         }
