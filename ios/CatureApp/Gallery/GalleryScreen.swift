@@ -156,8 +156,6 @@ struct GalleryScreen: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(spacing: 2) {
-                        // Filters sit above the first row and scroll away with it.
-                        filterBar
                         if !waiting.isEmpty && filter == .all { developingTile }
                         if visible.isEmpty {
                             Text(waiting.isEmpty || filter != .all ? "Nothing matches this filter." : "Your photographs are still developing.")
@@ -170,11 +168,15 @@ struct GalleryScreen: View {
                             .padding(.horizontal, 6)
                         }
                     }
+                    .padding(.top, 6)
                     .padding(.bottom, 20)
                 }
                 // Nothing sits over the photographs until one is tapped; then its controls slide up.
+                // The one menu button sits bottom right under the thumb; picking photos swaps it for their controls.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !selection.isEmpty {
+                    if selection.isEmpty {
+                        libraryMenu.transition(.opacity)
+                    } else {
                         selectionBar.transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -183,8 +185,8 @@ struct GalleryScreen: View {
         }
     }
 
-    /// Filters and import, condensed into one menu button at the top right.
-    private var filterBar: some View {
+    /// Filters and import, condensed into one menu button at the bottom right.
+    private var libraryMenu: some View {
         HStack {
             Spacer(minLength: 0)
             Menu {
@@ -205,17 +207,19 @@ struct GalleryScreen: View {
             .accessibilityHint("Filters and import.")
             .accessibilityIdentifier("libraryMenu")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 16)
+        .padding(.top, 6).padding(.bottom, 10)
     }
 
     /// A round button; while a filter is on it carries the filter's name so you know the grid is filtered.
     @ViewBuilder private var menuLabel: some View {
         let dots = Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
+        Group {
         if filter == .all {
             dots.foregroundStyle(Theme.text)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(Theme.frost))
+                .frame(width: 56, height: 56)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.18)))
                 .contentShape(Circle())
         } else {
             HStack(spacing: 8) {
@@ -223,11 +227,14 @@ struct GalleryScreen: View {
                 dots
             }
             .foregroundStyle(Theme.text)
-            .padding(.leading, 16).padding(.trailing, 12)
-            .frame(height: 44)
-            .background(Capsule().fill(Theme.frost))
+            .padding(.leading, 20).padding(.trailing, 16)
+            .frame(height: 56)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
             .contentShape(Capsule())
         }
+        }
+        .environment(\.colorScheme, .dark)
     }
 
     private var filterName: String {
