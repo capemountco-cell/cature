@@ -61,6 +61,22 @@ final class CatureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["dialAdvanced"].exists)
     }
 
+    func testTouchingOutsideTheOpenDialOnlyClosesIt() {
+        let app = launch()
+        let menu = app.buttons["menuButton"], library = app.buttons["galleryButton"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30))
+        menu.tap()
+        XCTAssertTrue(app.buttons["dial.flash"].waitForExistence(timeout: 10))
+        // Where the library button sits: with the dial open it must not open the library.
+        library.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["dial.flash"])
+        wait(for: [closed], timeout: 5)
+        XCTAssertFalse(app.buttons["libraryImport"].exists, "The library must not open while the dial is open")
+        // Once closed, the same button works again.
+        library.tap()
+        XCTAssertTrue(app.buttons["libraryImport"].waitForExistence(timeout: 10))
+    }
+
     func testAdvancedDialOpensWithFourGroups() {
         let app = launch(advanced: true)
         let menu = app.buttons["menuButton"]

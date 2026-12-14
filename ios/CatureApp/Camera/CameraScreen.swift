@@ -27,12 +27,6 @@ struct CameraScreen: View {
         ZStack(alignment: .bottom) {
             viewfinder.ignoresSafeArea()
             statusLayer
-            if showDial {
-                Color.black.opacity(0.001)
-                    .ignoresSafeArea()
-                    .onTapGesture { setDial(false) }
-                    .accessibilityHidden(true)
-            }
             if slideVisible {
                 SlideReadout(value: camera.exposureBias, range: slideRange)
                     .padding(.bottom, bandHeight - 6)
@@ -44,7 +38,15 @@ struct CameraScreen: View {
                         onLibrary: { app.destination = .gallery },
                         onDial: { setDial($0) }, onSlide: { slide($0) })
             if showDial {
+                // While the dial is open, a touch anywhere else only closes it: the shutter and
+                // the library underneath can't be pressed by accident while reaching for a slice.
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { setDial(false) }
+                    .accessibilityHidden(true)
                 dial
+                    .accessibilityAction(.escape) { setDial(false) }
                     .transition(.scale(scale: 0.2, anchor: settings.leftHanded ? .bottomLeading : .bottomTrailing).combined(with: .opacity))
             }
         }
