@@ -335,10 +335,10 @@ struct GalleryScreen: View {
                         .padding(6)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             // A hairline edge so dark photographs don't run together; the white ring marks a pick.
             .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(selected ? Color.white : Color.white.opacity(0.14), lineWidth: selected ? 3 : 1)
             }
     }
