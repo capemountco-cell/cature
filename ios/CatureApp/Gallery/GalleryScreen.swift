@@ -44,11 +44,13 @@ struct GalleryScreen: View {
     @State private var detent: PresentationDetent = .large
 
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
-    /// A pinboard collage on pure black: two columns, each photograph in its own shape, 4 pt black gaps,
-    /// soft corners. No grey anywhere.
-    private let columnCount = 2
-    private let gap: CGFloat = 4
-    private let tileCorner: CGFloat = 10
+    /// A pinboard collage on pure black: three photographs side by side, each in its own shape,
+    /// 3 pt black gaps, soft corners. No grey anywhere.
+    private let columnCount = 3
+    private let gap: CGFloat = 3
+    private let tileCorner: CGFloat = 8
+    /// A black band at the top of the sheet, so the grab handle has room and never sits on a photograph.
+    private let handleRoom: CGFloat = 26
 
     var body: some View {
         NavigationStack {
@@ -176,8 +178,11 @@ struct GalleryScreen: View {
                             collage
                         }
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 8)
                     .padding(.bottom, 20)
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    Color.black.frame(height: handleRoom).accessibilityHidden(true)
                 }
                 // Nothing sits over the photographs until one is tapped; then its controls slide up.
                 // The one menu button sits bottom right under the thumb; picking photos swaps it for their controls.
@@ -207,7 +212,6 @@ struct GalleryScreen: View {
             }
         }
         .padding(.horizontal, gap)
-        .padding(.top, gap)
     }
 
     /// Filters and import, condensed into one menu button at the bottom right.
