@@ -18,6 +18,10 @@ struct CameraScreen: View {
     /// Everything else lives in one frosted panel, revealed by swiping up from the capture button.
     @State private var showOptions = false
     private let bandHeight: CGFloat = 168
+    @State private var showDial = false
+    @State private var slideVisible = false
+    @State private var slideRaw: Double = 0
+    @State private var slideHide: DispatchWorkItem?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -33,9 +37,25 @@ struct CameraScreen: View {
                     .padding(.bottom, bandHeight - 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if showDial {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { setDial(false) }
+                    .accessibilityHidden(true)
+            }
+            if slideVisible {
+                SlideReadout(value: camera.exposureBias, range: slideRange)
+                    .padding(.bottom, bandHeight - 8)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+            }
             CaptureBand(height: bandHeight, busy: engine.isCapturing, counting: camera.countdown != nil, optionsOpen: showOptions,
-                        caption: camera.roll.map { "\($0.name) · \($0.state.counter)" },
-                        onCapture: { camera.shutterPressed() }, onOptions: { setOptions($0) })
+                        caption: camera.roll.map { "\($0.name) · \($0.state.counter)" }, leftHanded: settings.leftHanded,
+                        onCapture: { camera.shutterPressed() }, onOptions: { setOptions($0) },
+                        onDial: { setDial(true) }, onSlide: { slide($0) })
+            if showDial {
+                CornerDial { setDial(false) }
+                    .transition(.scale(scale: 0.2, anchor: settings.leftHanded ? .bottomLeading : .bottomTrailing).combined(with: .opacity))
+            }
         }
         .background(Color.black.ignoresSafeArea())
         .toast($camera.toast)
@@ -43,13 +63,57 @@ struct CameraScreen: View {
             CaptureModeSheet().presentationDetents([.medium, .large]).presentationBackground(Theme.surface)
         }
         .onAppear { if settings.hasOnboarded && app.destination == nil { engine.start() } }
-        .onChange(of: app.destination) { _, destination in if destination != nil { showOptions = false } }
+        .onChange(of: app.destination) { _, destination in if destination != nil { showOptions = false; showDial = false } }
     }
 
     private func setOptions(_ open: Bool) {
         guard open != showOptions else { return }
         Haptics.tick()
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) { showOptions = open }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+            showOptions = open
+            if open { showDial = false }
+        }
+    }
+
+    private func setDial(_ open: Bool) {
+        guard open != showDial else { return }
+        Haptics.tap()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+            showDial = open
+            if open { showOptions = false }
+        }
+    }
+
+    private var slideRange: ClosedRange<Double> {
+        let caps = engine.capabilities
+        let lo = max(-4, caps.minExposureBias), hi = min(4, caps.maxExposureBias)
+        return lo < hi ? lo...hi : -4...4
+    }
+
+    /// Sliding sideways on the capture button changes exposure, a tick of haptic for every tenth of a stop.
+    private func slide(_ phase: CaptureBand.SlidePhase) {
+        switch phase {
+        case .began:
+            slideHide?.cancel()
+            slideRaw = camera.exposureBias
+            if engine.isManualExposure {
+                Haptics.warning()
+                camera.toast = "Exposure is manual. Set ISO back to Auto to slide."
+                return
+            }
+            withAnimation(.easeOut(duration: 0.15)) { slideVisible = true }
+        case .moved(let points):
+            guard !engine.isManualExposure else { return }
+            slideRaw = min(max(slideRaw + Double(points) / 75, slideRange.lowerBound), slideRange.upperBound)
+            let stepped = (slideRaw * 10).rounded() / 10
+            guard stepped != camera.exposureBias else { return }
+            camera.exposureBias = stepped
+            if stepped == 0 { Haptics.shutter() } else { Haptics.tick() }
+        case .ended:
+            let hide = DispatchWorkItem { withAnimation(.easeIn(duration: 0.25)) { slideVisible = false } }
+            slideHide = hide
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: hide)
+        }
     }
 
     /// The one panel that holds everything that is not Capture.
@@ -346,13 +410,46 @@ struct CaptureBand: View {
     let counting: Bool
     let optionsOpen: Bool
     var caption: String?
+    var leftHanded = false
     let onCapture: () -> Void
     let onOptions: (Bool) -> Void
+    /// Swipe up from the bottom corner on the thumb's side.
+    var onDial: () -> Void = {}
+    /// Sideways slide on the band: when it begins, each distance moved (in points), and when it ends.
+    var onSlide: (SlidePhase) -> Void = { _ in }
+
+    enum SlidePhase: Equatable { case began, moved(CGFloat), ended }
+    private enum Mode { case undecided, slide, vertical }
+
     @GestureState private var pressed = false
+    @State private var mode: Mode = .undecided
+    @State private var lastX: CGFloat = 0
+    @State private var lean: CGFloat = 0
 
     private var blocked: Bool { busy && !counting }
 
     var body: some View {
+        GeometryReader { geo in
+            content
+                .frame(width: geo.size.width, height: geo.size.height)
+                .contentShape(Rectangle())
+                .gesture(drag(width: geo.size.width))
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(counting ? "Cancel timer" : "Take photograph")
+        .accessibilityHint("Swipe up for options. Slide sideways to change exposure.")
+        .accessibilityAction { if !blocked { onCapture() } }
+        .accessibilityAction(named: optionsOpen ? "Hide options" : "Show options") { onOptions(!optionsOpen) }
+        .accessibilityAction(named: "Show dial") { onDial() }
+        .accessibilityAction(named: "Brighter") { onSlide(.began); onSlide(.moved(25)); onSlide(.ended) }
+        .accessibilityAction(named: "Darker") { onSlide(.began); onSlide(.moved(-25)); onSlide(.ended) }
+        .accessibilityIdentifier("shutterButton")
+    }
+
+    private var content: some View {
         VStack(spacing: 12) {
             Spacer(minLength: 0)
             // A hint that more lives above; it is part of the band, not a second button.
@@ -371,31 +468,84 @@ struct CaptureBand: View {
             .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
             .padding(.horizontal, 45)
             .scaleEffect(pressed ? 0.95 : 1)
+            .offset(x: lean)
             .animation(.spring(response: 0.28, dampingFraction: 0.6), value: pressed)
         }
         .padding(.bottom, 18)
-        .frame(maxWidth: .infinity)
-        .frame(height: height)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .updating($pressed) { value, state, _ in
-                    state = abs(value.translation.height) < 16 && abs(value.translation.width) < 24
+        // The dial peeks out of the corner on the thumb's side.
+        .overlay(alignment: leftHanded ? .bottomLeading : .bottomTrailing) {
+            Circle()
+                .strokeBorder(Color.white.opacity(0.55), lineWidth: 2)
+                .frame(width: 64, height: 64)
+                .offset(x: leftHanded ? -32 : 32, y: 32)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func drag(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($pressed) { value, state, _ in
+                state = abs(value.translation.height) < 16 && abs(value.translation.width) < 24
+            }
+            .onChanged { value in
+                let dx = value.translation.width, dy = value.translation.height
+                if mode == .undecided {
+                    if abs(dx) > 14, abs(dx) > abs(dy) * 1.2 {
+                        mode = .slide; lastX = dx; onSlide(.began)
+                    } else if abs(dy) > 14 {
+                        mode = .vertical
+                    }
                 }
-                .onEnded { value in
-                    let dy = value.translation.height, dx = value.translation.width
-                    if dy < -36, abs(dy) > abs(dx) { onOptions(true) }
-                    else if dy > 36, abs(dy) > abs(dx) { onOptions(false) }
-                    else if abs(dy) < 16, abs(dx) < 24, !blocked { onCapture() }
+                if mode == .slide {
+                    onSlide(.moved(dx - lastX))
+                    lastX = dx
+                    lean = max(-18, min(18, dx * 0.12))
                 }
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(counting ? "Cancel timer" : "Take photograph")
-        .accessibilityHint("Swipe up for options")
-        .accessibilityAction { if !blocked { onCapture() } }
-        .accessibilityAction(named: optionsOpen ? "Hide options" : "Show options") { onOptions(!optionsOpen) }
-        .accessibilityIdentifier("shutterButton")
+            }
+            .onEnded { value in
+                let finished = mode
+                mode = .undecided
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { lean = 0 }
+                if finished == .slide { onSlide(.ended); return }
+                let dy = value.translation.height, dx = value.translation.width
+                let startX = value.startLocation.x
+                let inCorner = leftHanded ? startX < 84 : startX > width - 84
+                if dy < -36, abs(dy) > abs(dx) {
+                    if inCorner { onDial() } else { onOptions(true) }
+                } else if dy > 36, abs(dy) > abs(dx) { onOptions(false) }
+                else if abs(dy) < 16, abs(dx) < 24, !blocked { onCapture() }
+            }
+    }
+}
+
+/// The value shown above the capture button while the thumb slides on it.
+struct SlideReadout: View {
+    let value: Double
+    let range: ClosedRange<Double>
+
+    var body: some View {
+        let span = max(range.upperBound - range.lowerBound, 0.1)
+        let selected = Int((((value - range.lowerBound) / span) * 24).rounded())
+        VStack(spacing: 8) {
+            Text("EXPOSURE").font(Theme.label(11)).tracking(1.6).foregroundStyle(Color.white.opacity(0.85))
+            Text(String(format: "%+.1f", value)).font(Theme.mono(34)).foregroundStyle(Color.white)
+                .contentTransition(.numericText())
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(0..<25, id: \.self) { i in
+                    Capsule()
+                        .fill(Color.white.opacity(i == selected ? 1 : 0.5))
+                        .frame(width: i == selected ? 3 : 2, height: i == selected ? 26 : (i % 6 == 0 ? 16 : 10))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 26)
+        }
+        .padding(.horizontal, 22).padding(.vertical, 14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Color.white.opacity(0.18)))
+        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 45)
+        .accessibilityHidden(true)
     }
 }
 

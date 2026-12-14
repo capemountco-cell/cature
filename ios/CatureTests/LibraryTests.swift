@@ -93,6 +93,23 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(darkroom.store.exists(preview))
     }
 
+    func testCornerDialGeometry() {
+        // Right-handed: the corner is bottom-right; a thumb moving up the rim increases the angle.
+        let corner = CGPoint(x: 390, y: 844)
+        let low = DialMath.angle(of: CGPoint(x: 150, y: 820), corner: corner, leading: false)
+        let high = DialMath.angle(of: CGPoint(x: 360, y: 600), corner: corner, leading: false)
+        XCTAssertLessThan(low, high)
+        // Left-handed mirrors it.
+        let mirrored = DialMath.angle(of: CGPoint(x: 240, y: 820), corner: CGPoint(x: 0, y: 844), leading: true)
+        XCTAssertEqual(low, mirrored, accuracy: 0.0001)
+        XCTAssertGreaterThan(DialMath.advance(0.5, from: low, to: high), 0.5)
+        XCTAssertEqual(DialMath.advance(0.95, from: 0, to: 1.5), 1)
+        XCTAssertEqual(DialMath.advance(0.05, from: 1.5, to: 0), 0)
+        XCTAssertEqual(DialMath.index(for: 0, count: 52), 0)
+        XCTAssertEqual(DialMath.index(for: 1, count: 52), 51)
+        XCTAssertEqual(DialMath.index(for: DialMath.position(forIndex: 17, count: 52), count: 52), 17)
+    }
+
     func testRollHidesFramesUntilItIsFinished() throws {
         let roll = FilmRollRecord(name: "Test", profileID: "neg.portrait400", length: .twelve, policy: .whenRollCompletes)
         darkroom.context.insert(roll)
