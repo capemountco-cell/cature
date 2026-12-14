@@ -24,7 +24,6 @@ struct GalleryScreen: View {
     @Query(sort: \FilmRollRecord.createdAt, order: .reverse) private var rolls: [FilmRollRecord]
 
     @State private var filter: GalleryFilter = .all
-    @State private var selecting = false
     @State private var path: [UUID] = []
     @State private var selection: Set<UUID> = []
     @State private var pickerItems: [PhotosPickerItem] = []
@@ -32,6 +31,7 @@ struct GalleryScreen: View {
     @State private var showFileImporter = false
     @State private var exportSelection: PhotoSelection?
     @State private var confirmDelete = false
+    @State private var deleteEverything = false
     @State private var importing = false
     @State private var toast: String?
     @State private var now = Date()
@@ -46,15 +46,15 @@ struct GalleryScreen: View {
                 Theme.background.ignoresSafeArea()
                 content
             }
-            .navigationTitle(selecting ? "\(selection.count) selected" : "Library")
+            .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar { toolbarContent }
-            // The library is only photographs; the bar appears while selecting, to show the count.
-            .toolbar(selecting ? .visible : .hidden, for: .navigationBar)
+            // The library is only photographs: no title bar.
+            .toolbar(.hidden, for: .navigationBar)
             .overlay(alignment: .top) {
-                if importing && !selecting { ProgressView().tint(Theme.champagne).padding(.top, 8) }
+                if importing { ProgressView().tint(Theme.champagne).padding(.top, 8) }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let photo = photos.first(where: { $0.id == id }) {
@@ -70,9 +70,10 @@ struct GalleryScreen: View {
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
         .presentationBackground(Theme.background)
-        // A photograph, or picking several, needs the room: go to full height.
+        // A photograph needs the room: go to full height.
         .onChange(of: path) { _, open in if !open.isEmpty { detent = .large } }
-        .onChange(of: selecting) { _, on in if on { detent = .large } }
+        // What is picked belongs to the photographs on show.
+        .onChange(of: filter) { _, _ in selection.removeAll() }
         .toast($toast)
         .onReceive(clock) { now = $0 }
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickerItems, maxSelectionCount: 20,
@@ -91,7 +92,7 @@ struct GalleryScreen: View {
             ExportSheet(photos: item.photos)
         }
         .confirmationDialog(deleteTitle, isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button(selection.isEmpty ? "Delete all" : "Delete", role: .destructive) { deleteSelected() }
+            Button(deleteEverything ? "Delete all" : "Delete", role: .destructive) { deleteSelected() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The originals and every edit are removed from this iPhone. This can't be undone.")
@@ -120,7 +121,7 @@ struct GalleryScreen: View {
     private var selectedPhotos: [PhotoRecord] { visible.filter { selection.contains($0.id) } }
 
     private var deleteTitle: String {
-        if selection.isEmpty {
+        if deleteEverything {
             return visible.count == 1 ? "Delete this photograph?" : "Delete all \(visible.count) photographs?"
         }
         return selection.count == 1 ? "Delete this photograph?" : "Delete \(selection.count) photographs?"
@@ -149,7 +150,7 @@ struct GalleryScreen: View {
                 EmptyState(systemName: "photo.on.rectangle.angled", title: "No photographs yet",
                            message: "Take a picture, or import one from your photo library or Files to develop it with Silver's film profiles.")
                 if importing { ProgressView().tint(Theme.champagne).padding(.bottom, 20) }
-                bottomBar
+                importPill
             }
         } else {
             VStack(spacing: 0) {
@@ -171,27 +172,66 @@ struct GalleryScreen: View {
                     }
                     .padding(.bottom, 20)
                 }
-                // The bar floats as frosted glass; photographs scroll underneath it.
+                // Nothing sits over the photographs until one is tapped; then its controls slide up.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if selecting { selectionBar } else { bottomBar }
+                    if !selection.isEmpty {
+                        selectionBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
+                .animation(.spring(response: 0.32, dampingFraction: 0.86), value: selection.isEmpty)
             }
         }
     }
 
     private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Chip(title: "All", selected: filter == .all) { filter = .all }
-                Chip(title: "Favourites", selected: filter == .favourites) { filter = .favourites }
-                Chip(title: "RAW", selected: filter == .raw) { filter = .raw }
-                ForEach(rollsWithPhotos) { roll in
-                    Chip(title: roll.name, selected: filter == .roll(roll.id)) { filter = .roll(roll.id) }
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Chip(title: "All", selected: filter == .all) { filter = .all }
+                    Chip(title: "Favourites", selected: filter == .favourites) { filter = .favourites }
+                    Chip(title: "RAW", selected: filter == .raw) { filter = .raw }
+                    ForEach(rollsWithPhotos) { roll in
+                        Chip(title: roll.name, selected: filter == .roll(roll.id)) { filter = .roll(roll.id) }
+                    }
                 }
+                .padding(.leading, 12)
             }
-            .padding(.horizontal, 12)
+            // Import lives here, small, so nothing covers the photographs.
+            importMenu {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Theme.frost))
+                    .contentShape(Circle())
+            }
+            .accessibilityLabel("Import")
+            .padding(.trailing, 12)
         }
         .padding(.vertical, 6)
+    }
+
+    private func importMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
+        Menu {
+            Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
+            Button { showFileImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+        } label: {
+            label()
+        }
+        .accessibilityIdentifier("libraryImport")
+    }
+
+    /// The one action an empty library needs.
+    private var importPill: some View {
+        importMenu {
+            Label("Import", systemImage: "plus")
+                .font(Theme.body(17, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(Capsule().fill(Theme.frost))
+                .contentShape(Capsule())
+        }
+        .padding(.horizontal, 24).padding(.bottom, 12)
     }
 
     private var developingTile: some View {
@@ -217,88 +257,82 @@ struct GalleryScreen: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Tapping a photograph picks it, which is what brings its controls up.
     private func cell(_ photo: PhotoRecord) -> some View {
-        let selected = selecting && selection.contains(photo.id)
+        let selected = selection.contains(photo.id)
         return LibraryTile(photo: photo) {
-            if selecting {
-                Haptics.tick()
-                if selection.contains(photo.id) { selection.remove(photo.id) } else { selection.insert(photo.id) }
-            } else {
-                path.append(photo.id)
-            }
+            Haptics.tick()
+            if selected { selection.remove(photo.id) } else { selection.insert(photo.id) }
         } content: {
             cellImage(photo, selected: selected)
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityHint(selected ? "Double tap to unpick." : "Double tap to pick and show its controls.")
+        .accessibilityAction(named: "Open") { open(photo.id) }
     }
 
     private func cellImage(_ photo: PhotoRecord, selected: Bool) -> some View {
         PhotoThumbnail(photo: photo, aspect: 3.0 / 4.0)
             .overlay(alignment: .topTrailing) {
-                if selecting {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 20))
-                        .foregroundStyle(selected ? Color.white : Theme.text.opacity(0.85))
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 22))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(Color.black, Color.white)
                         .shadow(color: .black.opacity(0.5), radius: 2)
                         .padding(6)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
-                if selected { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white, lineWidth: 3) }
+                if selected { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white, lineWidth: 3) }
             }
     }
 
-    /// Thumb-zone actions that belong to the library: import and select.
-    /// Pulling the sheet down returns to the camera, so there is no Camera button.
-    private var bottomBar: some View {
-        HStack(spacing: 10) {
-            Menu {
-                Button { showPhotoPicker = true } label: { Label("Import from Photos", systemImage: "photo.on.rectangle") }
-                Button { showFileImporter = true } label: { Label("Import from Files", systemImage: "folder") }
-            } label: {
-                Label("Import", systemImage: "plus")
-                    .font(Theme.body(17, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, minHeight: 62)
-                    .background(Capsule().fill(Theme.frost))
-                    .contentShape(Capsule())
-            }
-            .accessibilityIdentifier("libraryImport")
-            if !photos.isEmpty {
-                Button { selecting = true; selection.removeAll() } label: {
-                    Text("Select")
-                        .font(Theme.body(17, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, minHeight: 62)
-                        .background(Capsule().fill(Theme.frost))
+    /// The controls for whatever is picked. Only on screen while something is.
+    private var selectionBar: some View {
+        HStack(spacing: 6) {
+            barButton("xmark", label: "Clear selection") { selection.removeAll() }
+            if selection.count == 1, let id = selection.first {
+                Button { open(id) } label: {
+                    Text("Open")
+                        .font(Theme.body(16, weight: .semibold))
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, 20)
+                        .frame(height: 48)
+                        .background(Capsule().fill(Color.white))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("librarySelect")
+                .accessibilityIdentifier("libraryOpen")
+                Spacer(minLength: 0)
+            } else {
+                Text("\(selection.count) selected")
+                    .font(Theme.body(15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .padding(.leading, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-        }
-        .padding(8)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
-        .environment(\.colorScheme, .dark)
-        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
-        .accessibilityAction(named: "Close library") { dismiss() }
-    }
-
-    private var selectionBar: some View {
-        HStack(spacing: 10) {
-            Button { selecting = false; selection.removeAll() } label: { Text("Done") }
-                .buttonStyle(ThumbPillButtonStyle(primary: false))
-            Button {
+            barButton("square.and.arrow.up", label: "Export") {
                 let items = selectedPhotos
                 if !items.isEmpty { exportSelection = PhotoSelection(photos: items) }
-            } label: {
-                Label("Export", systemImage: "square.and.arrow.up")
             }
-            .buttonStyle(ThumbPillButtonStyle(primary: true))
-            .disabled(selection.isEmpty)
-            deleteButton
+            barButton("trash", label: "Delete", tint: Theme.danger) {
+                deleteEverything = false
+                confirmDelete = true
+            }
+            Menu {
+                Button { selection = Set(visible.map { $0.id }) } label: { Label("Select all", systemImage: "checkmark.circle") }
+                Button(role: .destructive) {
+                    deleteEverything = true
+                    confirmDelete = true
+                } label: { Label("Delete all \(visible.count)", systemImage: "trash") }
+            } label: {
+                barIcon("ellipsis", tint: Theme.text)
+            }
+            .accessibilityLabel("More")
+            .accessibilityIdentifier("libraryMore")
         }
         .padding(8)
         .background(.ultraThinMaterial, in: Capsule())
@@ -307,34 +341,24 @@ struct GalleryScreen: View {
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
     }
 
-    /// With nothing picked this deletes everything on show; otherwise only what is picked.
-    @ViewBuilder private var deleteButton: some View {
-        if selection.isEmpty {
-            Button { confirmDelete = true } label: {
-                Text("Delete all")
-                    .font(Theme.body(16, weight: .semibold))
-                    .foregroundStyle(Theme.danger)
-                    .lineLimit(1)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 64)
-                    .background(Capsule().fill(Theme.frost))
-                    .contentShape(Capsule())
-            }
+    private func barIcon(_ systemName: String, tint: Color) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 48, height: 48)
+            .background(Circle().fill(Theme.frost))
+            .contentShape(Circle())
+    }
+
+    private func barButton(_ systemName: String, label: String, tint: Color = Theme.text, action: @escaping () -> Void) -> some View {
+        Button(action: action) { barIcon(systemName, tint: tint) }
             .buttonStyle(.plain)
-            .disabled(visible.isEmpty)
-            .opacity(visible.isEmpty ? 0.4 : 1)
-            .accessibilityHint("Deletes every photograph shown. Asks first.")
-            .accessibilityIdentifier("deleteAll")
-        } else {
-            Button { confirmDelete = true } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Theme.danger)
-                    .frame(width: 64, height: 64)
-                    .background(Circle().fill(Theme.frost))
-            }
-            .accessibilityLabel("Delete selected")
-        }
+            .accessibilityLabel(label)
+    }
+
+    private func open(_ id: UUID) {
+        selection.removeAll()
+        path.append(id)
     }
 
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
@@ -346,9 +370,9 @@ struct GalleryScreen: View {
     // MARK: Actions
 
     private func deleteSelected() {
-        let doomed: [PhotoRecord] = selection.isEmpty ? visible : selectedPhotos
+        let doomed: [PhotoRecord] = deleteEverything ? visible : selectedPhotos
         selection.removeAll()
-        selecting = false
+        deleteEverything = false
         darkroom.delete(doomed)
     }
 
