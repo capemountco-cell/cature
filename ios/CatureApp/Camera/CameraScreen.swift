@@ -17,7 +17,7 @@ struct CameraScreen: View {
     /// The camera opens with nothing but the picture and the capture button.
     /// Everything else lives in one frosted panel, revealed by swiping up from the capture button.
     @State private var showOptions = false
-    private let bandHeight: CGFloat = 168
+    private let bandHeight: CGFloat = 104
     @State private var showDial = false
     @State private var slideVisible = false
     @State private var slideRaw: Double = 0
@@ -34,7 +34,7 @@ struct CameraScreen: View {
                     .accessibilityHidden(true)
                 optionsPanel
                     .padding(.horizontal, 14)
-                    .padding(.bottom, bandHeight - 12)
+                    .padding(.bottom, bandHeight - 6)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if showDial {
@@ -45,12 +45,13 @@ struct CameraScreen: View {
             }
             if slideVisible {
                 SlideReadout(value: camera.exposureBias, range: slideRange)
-                    .padding(.bottom, bandHeight - 8)
+                    .padding(.bottom, bandHeight - 6)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
             CaptureBand(height: bandHeight, busy: engine.isCapturing, counting: camera.countdown != nil, optionsOpen: showOptions,
                         caption: camera.roll.map { "\($0.name) · \($0.state.counter)" }, leftHanded: settings.leftHanded,
                         onCapture: { camera.shutterPressed() }, onOptions: { setOptions($0) },
+                        onLibrary: { app.destination = .gallery },
                         onDial: { setDial(true) }, onSlide: { slide($0) })
             if showDial {
                 CornerDial { setDial(false) }
@@ -162,7 +163,6 @@ struct CameraScreen: View {
 
     private var navRow: some View {
         let items: [AnyView] = [
-            AnyView(navButton("photo.on.rectangle", "Library", id: "galleryButton") { app.destination = .gallery }),
             AnyView(navButton("person.2", "Albums", id: "albumsButton", dot: backend.activeSharing != nil) { app.destination = .albums }),
             AnyView(navButton("film", "Rolls", id: "rollsButton") { app.destination = .rolls }),
             AnyView(navButton("gearshape", "Settings", id: "settingsButton") { app.destination = .settings }),
@@ -414,6 +414,7 @@ struct CaptureBand: View {
     var leftHanded = false
     let onCapture: () -> Void
     let onOptions: (Bool) -> Void
+    var onLibrary: () -> Void = {}
     /// Swipe up from the bottom corner on the thumb's side.
     var onDial: () -> Void = {}
     /// Sideways slide on the band: when it begins, each distance moved (in points), and when it ends.
@@ -438,49 +439,79 @@ struct CaptureBand: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            // Library on one side, the menu on the other, Capture in the middle. Left-handed mirrors the sides.
+            HStack(spacing: 16) {
+                if leftHanded { menuButton } else { libraryButton }
+                pill
+                if leftHanded { libraryButton } else { menuButton }
+            }
+            .padding(.horizontal, 18)
+        }
+        .padding(.bottom, 14)
+    }
+
+    private var pill: some View {
+        VStack(spacing: 1) {
+            Text(counting ? "Cancel timer" : "Capture").font(.system(size: 17, weight: .semibold))
+            if let caption, !counting { Text(caption).font(Theme.mono(10)).opacity(0.7).lineLimit(1) }
+        }
+        .foregroundStyle(Color.black)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .background(Capsule().fill(Color.white.opacity(blocked ? 0.55 : 1)))
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+        .scaleEffect(pressed ? 0.95 : 1)
+        .offset(x: lean)
+        .animation(.spring(response: 0.28, dampingFraction: 0.6), value: pressed)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(counting ? "Cancel timer" : "Take photograph")
-        .accessibilityHint("Swipe up for options. Slide sideways to change exposure.")
+        .accessibilityHint("Slide sideways to change exposure.")
         .accessibilityAction { if !blocked { onCapture() } }
-        .accessibilityAction(named: optionsOpen ? "Hide options" : "Show options") { onOptions(!optionsOpen) }
         .accessibilityAction(named: "Show dial") { onDial() }
         .accessibilityAction(named: "Brighter") { onSlide(.began); onSlide(.moved(25)); onSlide(.ended) }
         .accessibilityAction(named: "Darker") { onSlide(.began); onSlide(.moved(-25)); onSlide(.ended) }
         .accessibilityIdentifier("shutterButton")
     }
 
-    private var content: some View {
-        VStack(spacing: 12) {
-            Spacer(minLength: 0)
-            // A hint that more lives above; it is part of the band, not a second button.
-            Image(systemName: optionsOpen ? "chevron.compact.down" : "chevron.compact.up")
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.8))
-                .shadow(color: .black.opacity(0.5), radius: 4)
-                .accessibilityHidden(true)
-            VStack(spacing: 1) {
-                Text(counting ? "Cancel timer" : "Capture").font(.system(size: 17, weight: .semibold))
-                if let caption, !counting { Text(caption).font(Theme.mono(10)).opacity(0.7) }
+    private var libraryButton: some View {
+        Button { Haptics.tap(); onLibrary() } label: {
+            LastPhotoButton()
+                .padding(4)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.22)))
+                .environment(\.colorScheme, .dark)
+        }
+        .buttonStyle(LiquidPressStyle(scale: 0.92))
+        .accessibilityLabel("Library")
+        .accessibilityIdentifier("galleryButton")
+    }
+
+    private var menuButton: some View {
+        Button { onOptions(!optionsOpen) } label: {
+            Image(systemName: optionsOpen ? "xmark" : "ellipsis")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(optionsOpen ? Color.black : Color.white)
+                .frame(width: 60, height: 60)
+                .background {
+                    if optionsOpen { Circle().fill(Color.white) } else { Circle().fill(.ultraThinMaterial) }
+                }
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.22)))
+                .environment(\.colorScheme, .dark)
+        }
+        .buttonStyle(LiquidPressStyle(scale: 0.92))
+        // The dial still lives in this corner: swipe up from the button instead of tapping it.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { value in
+                if value.translation.height < -30, abs(value.translation.height) > abs(value.translation.width) { onDial() }
             }
-            .foregroundStyle(Color.black)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(Capsule().fill(Color.white.opacity(blocked ? 0.55 : 1)))
-            .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
-            .padding(.horizontal, 45)
-            .scaleEffect(pressed ? 0.95 : 1)
-            .offset(x: lean)
-            .animation(.spring(response: 0.28, dampingFraction: 0.6), value: pressed)
-        }
-        .padding(.bottom, 18)
-        // The dial peeks out of the corner on the thumb's side.
-        .overlay(alignment: leftHanded ? .bottomLeading : .bottomTrailing) {
-            Circle()
-                .strokeBorder(Color.white.opacity(0.55), lineWidth: 2)
-                .frame(width: 64, height: 64)
-                .offset(x: leftHanded ? -32 : 32, y: 32)
-                .accessibilityHidden(true)
-        }
+        )
+        .accessibilityLabel(optionsOpen ? "Close menu" : "Menu")
+        .accessibilityIdentifier("menuButton")
     }
 
     private func drag(width: CGFloat) -> some Gesture {
@@ -558,15 +589,15 @@ struct LastPhotoButton: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8).fill(Theme.raised)
+            Circle().fill(Theme.frost)
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: "photo.on.rectangle").font(.system(size: 17)).foregroundStyle(Theme.secondary)
+                Image(systemName: "photo.on.rectangle").font(.system(size: 19, weight: .medium)).foregroundStyle(Color.white)
             }
         }
-        .frame(width: 36, height: 36)
-        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .frame(width: 52, height: 52)
+        .clipShape(Circle())
         .task(id: "\(darkroom.renderTick)-\(camera.lastPhotoID?.uuidString ?? "")") { load() }
     }
 

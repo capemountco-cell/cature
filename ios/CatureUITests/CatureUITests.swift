@@ -8,38 +8,42 @@ final class CatureUITests: XCTestCase {
         return app
     }
 
-    func testCameraScreenShowsTheLargeCaptureControl() {
+    func testCameraShowsLibraryCaptureAndMenu() {
         let app = launch()
         let capture = app.buttons["shutterButton"]
         XCTAssertTrue(capture.waitForExistence(timeout: 30))
-        // The pill is slim, but the whole band across the bottom of the screen takes the photograph.
-        XCTAssertGreaterThan(capture.frame.width, app.windows.firstMatch.frame.width * 0.9)
-        XCTAssertGreaterThanOrEqual(capture.frame.height, 150)
-        XCTAssertGreaterThan(capture.frame.midY, app.windows.firstMatch.frame.height * 0.7)
+        let library = app.buttons["galleryButton"], menu = app.buttons["menuButton"]
+        XCTAssertTrue(library.exists)
+        XCTAssertTrue(menu.exists)
+        let window = app.windows.firstMatch.frame
+        // Library on the left, Capture centred, the menu on the right, all in the thumb zone.
+        XCTAssertLessThan(library.frame.maxX, capture.frame.minX)
+        XCTAssertGreaterThan(menu.frame.minX, capture.frame.maxX)
+        XCTAssertEqual(capture.frame.midX, window.midX, accuracy: 2)
+        XCTAssertGreaterThan(capture.frame.midY, window.height * 0.7)
+        for element in [library, capture, menu] {
+            XCTAssertGreaterThanOrEqual(element.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(element.frame.width, 44)
+        }
     }
 
-    func testCameraOpensWithNothingButCapture() {
+    func testEverythingElseStaysTuckedAwayUntilTheMenuIsOpened() {
         let app = launch()
         XCTAssertTrue(app.buttons["shutterButton"].waitForExistence(timeout: 30))
-        XCTAssertFalse(app.buttons["galleryButton"].exists, "Options must stay hidden until the photographer asks for them")
-        XCTAssertFalse(app.buttons["looksButton"].exists)
+        XCTAssertFalse(app.buttons["looksButton"].exists, "Options must stay hidden until the photographer asks for them")
+        XCTAssertFalse(app.buttons["settingsButton"].exists)
     }
 
-    /// Swiping up from the capture band reveals the options panel.
     private func openOptions(_ app: XCUIApplication) {
-        let capture = app.buttons["shutterButton"]
-        XCTAssertTrue(capture.waitForExistence(timeout: 30))
-        // A deliberate upward drag from the middle of the band (the corner opens the dial instead).
-        let start = capture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-        let end = capture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.4))
-        start.press(forDuration: 0.05, thenDragTo: end)
+        let menu = app.buttons["menuButton"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30))
+        menu.tap()
     }
 
     func testLibraryOpensAndCloses() {
         let app = launch()
-        openOptions(app)
         let library = app.buttons["galleryButton"]
-        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        XCTAssertTrue(library.waitForExistence(timeout: 30))
         library.tap()
         XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 10) || app.navigationBars.firstMatch.waitForExistence(timeout: 10))
     }
