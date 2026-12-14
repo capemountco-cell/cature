@@ -100,11 +100,17 @@ final class CameraEngine: NSObject, ObservableObject {
     }
 
     private func beginSession() {
+        let manualFocus = isManualFocus
         sessionQueue.async { [weak self] in
             guard let self else { return }
             if !self.configured { self.configure() }
             guard self.configured else { return }
             if !self.session.isRunning { self.session.startRunning() }
+            // Coming back to the camera resumes autofocus unless manual focus is deliberately on.
+            if let d = self.device, d.focusMode != .continuousAutoFocus, !manualFocus, (try? d.lockForConfiguration()) != nil {
+                CameraEngine.continuousFocus(d, at: nil)
+                d.unlockForConfiguration()
+            }
             self.publish { engine in
                 engine.status = .running
                 engine.startReadout()
@@ -167,12 +173,18 @@ final class CameraEngine: NSObject, ObservableObject {
         nc.addObserver(self, selector: #selector(interrupted(_:)), name: AVCaptureSession.wasInterruptedNotification, object: session)
         nc.addObserver(self, selector: #selector(interruptionEnded), name: AVCaptureSession.interruptionEndedNotification, object: session)
         nc.addObserver(self, selector: #selector(runtimeError(_:)), name: AVCaptureSession.runtimeErrorNotification, object: session)
+        nc.addObserver(self, selector: #selector(subjectAreaChanged(_:)), name: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil)
         publish { $0.lenses = found }
     }
 
     /// Re-reads everything that depends on the active camera. Session queue.
     private func deviceDidChange(lens: CameraLens) {
         guard let device else { return }
+        // A camera can come back still locked from an earlier manual setting; always start in full auto.
+        if (try? device.lockForConfiguration()) != nil {
+            CameraEngine.resetToAutomatic(device)
+            device.unlockForConfiguration()
+        }
         if photoOutput.isAppleProRAWSupported { photoOutput.isAppleProRAWEnabled = true }
         let raw = photoOutput.availableRawPhotoPixelFormatTypes
         bayerFormat = raw.first { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }
@@ -331,22 +343,59 @@ final class CameraEngine: NSObject, ObservableObject {
 
     func setAutoFocus() {
         isManualFocus = false
-        withDevice { d in if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus } }
+        withDevice { d in CameraEngine.continuousFocus(d, at: nil) }
+    }
+
+    /// Continuous autofocus on `point` (device coordinates), or on the centre of the frame when nil.
+    /// Continuous mode keeps tracking after it finds focus; the one-shot mode locks wherever it lands,
+    /// which leaves every later picture soft if that first attempt missed. Device must be locked for configuration.
+    private static func continuousFocus(_ d: AVCaptureDevice, at point: CGPoint?) {
+        if d.isAutoFocusRangeRestrictionSupported { d.autoFocusRangeRestriction = .none }
+        if d.isSmoothAutoFocusSupported { d.isSmoothAutoFocusEnabled = false }   // fast stills focus, not the slow video pull
+        if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = point ?? CGPoint(x: 0.5, y: 0.5) }
+        if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
+        else if d.isFocusModeSupported(.autoFocus) { d.focusMode = .autoFocus }
+    }
+
+    /// Puts focus, exposure and white balance back in the camera's hands. Device must be locked for configuration.
+    private static func resetToAutomatic(_ d: AVCaptureDevice) {
+        continuousFocus(d, at: nil)
+        if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5) }
+        if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+        if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { d.whiteBalanceMode = .continuousAutoWhiteBalance }
+        d.isSubjectAreaChangeMonitoringEnabled = false
     }
 
     /// Tap to focus and meter. `point` is in capture-device coordinates (0...1, landscape sensor space).
+    /// The camera keeps focusing on that spot until the scene changes, then goes back to the whole frame.
     func focus(at point: CGPoint) {
         let manualFocus = isManualFocus, manualExposure = isManualExposure || isExposureLocked
         withDevice { d in
-            if !manualFocus, d.isFocusPointOfInterestSupported {
-                d.focusPointOfInterest = point
-                if d.isFocusModeSupported(.autoFocus) { d.focusMode = .autoFocus }
-            }
+            if !manualFocus { CameraEngine.continuousFocus(d, at: point) }
             if !manualExposure, d.isExposurePointOfInterestSupported {
                 d.exposurePointOfInterest = point
                 if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
             }
             d.isSubjectAreaChangeMonitoringEnabled = true
+        }
+    }
+
+    /// The scene moved on after a tap-to-focus: return to focusing and metering on the whole frame.
+    @objc private func subjectAreaChanged(_ note: Notification) {
+        guard let changed = note.object as? AVCaptureDevice else { return }
+        let changedID = changed.uniqueID
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let manualFocus = self.isManualFocus, manualExposure = self.isManualExposure || self.isExposureLocked
+            self.withDevice { d in
+                guard d.uniqueID == changedID else { return }
+                if !manualFocus { CameraEngine.continuousFocus(d, at: nil) }
+                if !manualExposure, d.isExposurePointOfInterestSupported {
+                    d.exposurePointOfInterest = CGPoint(x: 0.5, y: 0.5)
+                    if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+                }
+                d.isSubjectAreaChangeMonitoringEnabled = false
+            }
         }
     }
 
@@ -388,6 +437,12 @@ final class CameraEngine: NSObject, ObservableObject {
 
         sessionQueue.async { [weak self] in
             guard let self, let device = self.device else { return }
+            // Let autofocus finish before the exposure, for up to 0.7 s, so a press mid-hunt is still sharp.
+            var waits = 0
+            while device.focusMode != .locked, device.isAdjustingFocus, waits < 14 {
+                Thread.sleep(forTimeInterval: 0.05)
+                waits += 1
+            }
             let finish: (Result<CaptureResult, Error>) -> Void = { result in
                 DispatchQueue.main.async { self.isCapturing = false; completion(result) }
             }
