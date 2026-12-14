@@ -1,9 +1,9 @@
 import XCTest
 
 final class CatureUITests: XCTestCase {
-    private func launch() -> XCUIApplication {
+    private func launch(advanced: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-uiTesting"]
+        app.launchArguments += ["-uiTesting", "-advancedDial", advanced ? "YES" : "NO"]
         app.launch()
         return app
     }
@@ -44,8 +44,25 @@ final class CatureUITests: XCTestCase {
         chip.tap()
     }
 
-    func testDialOpensWithFourGroups() {
+    func testStandardDialHasFourLargeTargetsAndMoreLeadsOn() {
         let app = launch()
+        let menu = app.buttons["menuButton"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30))
+        menu.tap()
+        for target in ["flash", "camera", "look", "more"] {
+            let slice = app.buttons["dial.\(target)"]
+            XCTAssertTrue(slice.waitForExistence(timeout: 10), "\(target) is missing from the standard dial")
+            XCTAssertGreaterThanOrEqual(slice.frame.height, 60)
+            XCTAssertGreaterThanOrEqual(slice.frame.width, 60)
+        }
+        XCTAssertFalse(app.buttons["dial.light"].exists, "Manual controls belong to the advanced dial")
+        app.buttons["dial.more"].tap()
+        XCTAssertTrue(app.buttons["settingsButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["dialAdvanced"].exists)
+    }
+
+    func testAdvancedDialOpensWithFourGroups() {
+        let app = launch(advanced: true)
         let menu = app.buttons["menuButton"]
         XCTAssertTrue(menu.waitForExistence(timeout: 30))
         menu.tap()
@@ -58,7 +75,7 @@ final class CatureUITests: XCTestCase {
     }
 
     func testGoHoldsAlbumsRollsAndSettings() {
-        let app = launch()
+        let app = launch(advanced: true)
         openDial(app, group: "go")
         XCTAssertTrue(app.buttons["settingsButton"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["albumsButton"].exists)
@@ -78,7 +95,7 @@ final class CatureUITests: XCTestCase {
     }
 
     func testLooksListsFilms() {
-        let app = launch()
+        let app = launch(advanced: true)
         openDial(app, group: "look")
         let looks = app.buttons["looksButton"]
         XCTAssertTrue(looks.waitForExistence(timeout: 10))

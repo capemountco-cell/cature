@@ -44,7 +44,7 @@ struct CameraScreen: View {
                         onLibrary: { app.destination = .gallery },
                         onDial: { setDial($0) }, onSlide: { slide($0) })
             if showDial {
-                CornerDial(onClose: { setDial(false) }, onModes: { showModes = true })
+                dial
                     .transition(.scale(scale: 0.2, anchor: settings.leftHanded ? .bottomLeading : .bottomTrailing).combined(with: .opacity))
             }
         }
@@ -58,6 +58,15 @@ struct CameraScreen: View {
             if !focusing, let point = focusPoint { focusDidSettle(at: point) }
         }
         .onChange(of: app.destination) { _, destination in if destination != nil { showDial = false } }
+    }
+
+    /// Standard unless the photographer has asked for every control.
+    @ViewBuilder private var dial: some View {
+        if settings.advancedDial {
+            CornerDial(onClose: { setDial(false) }, onModes: { showModes = true })
+        } else {
+            StandardDial(onClose: { setDial(false) })
+        }
     }
 
     private func setDial(_ open: Bool) {
@@ -166,13 +175,16 @@ struct CameraScreen: View {
         .padding(24)
     }
 
+    /// The exposure readout, histogram and tips belong to the advanced dial.
+    private var showReadouts: Bool { showDial && settings.advancedDial }
+
     /// What sits over the picture. With the dial closed this is only what the photographer must
     /// know (sharing is on, a save is running); the readouts and tips appear with the dial.
     private var statusLayer: some View {
         VStack(spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if showDial {
+                    if showReadouts {
                         ExposureReadoutView(readout: engine.readout, manual: engine.isManualExposure, locked: engine.isExposureLocked)
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(.ultraThinMaterial, in: Capsule())
@@ -189,9 +201,9 @@ struct CameraScreen: View {
                     if camera.pendingSaves > 0 { Badge(text: "Saving") }
                 }
                 Spacer()
-                if showDial && settings.showHistogram { HistogramView(histogram: camera.histogram).frame(width: 96, height: 44) }
+                if showReadouts && settings.showHistogram { HistogramView(histogram: camera.histogram).frame(width: 96, height: 44) }
             }
-            if showDial {
+            if showReadouts {
                 if let id = camera.suggestedProfileID, let p = ProfileLibrary.profile(id: id) {
                     tip("\(camera.scene.title): try \(p.name)", icon: "sparkles") { camera.select(profile: p) }
                         .accessibilityHint("Switches the film profile")

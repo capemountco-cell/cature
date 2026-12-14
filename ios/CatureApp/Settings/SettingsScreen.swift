@@ -22,6 +22,9 @@ struct SettingsScreen: View {
                             .accessibilityIdentifier("cameraRollToggle")
                     }
 
+                    SectionHeader(title: "Dial").padding(.top, 6)
+                    Card(padding: 12) { DialStylePicker() }
+
                     SectionHeader(title: "One-handed use").padding(.top, 6)
                     Card(padding: 6) {
                         VStack(spacing: 0) {

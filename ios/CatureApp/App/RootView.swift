@@ -20,6 +20,7 @@ struct RootView: View {
                 case .rolls: FilmRollsScreen()
                 case .albums: SharedAlbumsScreen()
                 case .settings: SettingsScreen()
+                case .more: MoreScreen()
                 }
             }
             .environmentObject(model)

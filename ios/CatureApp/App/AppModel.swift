@@ -4,7 +4,7 @@ import CatureCore
 
 /// Full-screen destinations reachable from the camera.
 enum AppDestination: String, Identifiable {
-    case gallery, looks, rolls, albums, settings
+    case gallery, looks, rolls, albums, settings, more
     var id: String { rawValue }
 }
 

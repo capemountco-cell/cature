@@ -21,6 +21,8 @@ final class AppSettings: ObservableObject {
     @Published var tagLocation: Bool { didSet { d.set(tagLocation, forKey: "tagLocation") } }
     @Published var saveToPhotosAutomatically: Bool { didSet { d.set(saveToPhotosAutomatically, forKey: "saveToPhotosAutomatically") } }
     @Published var leftHanded: Bool { didSet { d.set(leftHanded, forKey: "leftHanded") } }
+    /// The dial with every manual control. Off gives the standard dial: flash, camera, look and brightness.
+    @Published var advancedDial: Bool { didSet { d.set(advancedDial, forKey: "advancedDial") } }
     /// Either volume button takes the photograph while the camera is on screen.
     @Published var volumeButtonsCapture: Bool { didSet { d.set(volumeButtonsCapture, forKey: "volumeButtonsCapture") } }
     /// Cature picks the film for the scene in front of the lens. Turned off by choosing a film by hand.
@@ -48,6 +50,7 @@ final class AppSettings: ObservableObject {
         tagLocation = d.object(forKey: "tagLocation") as? Bool ?? false
         saveToPhotosAutomatically = d.object(forKey: "saveToPhotosAutomatically") as? Bool ?? false
         leftHanded = d.bool(forKey: "leftHanded")
+        advancedDial = d.bool(forKey: "advancedDial")
         volumeButtonsCapture = d.object(forKey: "volumeButtonsCapture") as? Bool ?? true
         autoLook = d.object(forKey: "autoLook") as? Bool ?? true
         sceneSuggestions = d.object(forKey: "sceneSuggestions") as? Bool ?? true
