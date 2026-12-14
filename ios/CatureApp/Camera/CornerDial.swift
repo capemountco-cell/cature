@@ -237,6 +237,9 @@ struct CornerDial: View {
     private var lensShort: String { engine.activeLens.map { $0.isFront ? "F" : "\($0.title)×" } ?? "1×" }
     private var facingLabel: String { (engine.activeLens?.isFront ?? false) ? "Front" : "Back" }
 
+    private var timerSpoken: String { camera.timerSeconds == 0 ? "Self timer off" : "Self timer \(camera.timerSeconds) seconds" }
+    private var modeSpoken: String { "Capture mode: \(camera.captureMode.title), recording \(camera.plan.format.badge)" }
+
     private func nextLens() {
         let rear = engine.lenses.filter { !$0.isFront }
         guard !rear.isEmpty else { return }
@@ -296,14 +299,17 @@ struct CornerDial: View {
 
     // MARK: View
 
+    private var tickTurn: Double { (leading ? 1.0 : -1.0) * turn * 120 }
+    private var readoutX: CGFloat { side * (group == nil ? 88 : 118) }
+
     var body: some View {
         GeometryReader { geo in
             let corner = CGPoint(x: leading ? 0 : geo.size.width, y: geo.size.height)
             ZStack {
                 disc
-                ticks.rotationEffect(.degrees(Double(side) * turn * 120))
+                ticks.rotationEffect(.degrees(tickTurn))
                 ring
-                readout.offset(x: side * (group == nil ? 88 : 118), y: -66)
+                readout.offset(x: readoutX, y: -66)
                 if group != nil { backButton.offset(x: side * 38, y: -76) }
                 if group == .light { autoButton.offset(x: side * 44, y: -136) }
             }
@@ -321,51 +327,103 @@ struct CornerDial: View {
 
     @ViewBuilder private var ring: some View {
         switch group {
-        case .none:
-            ForEach(Array(DialGroup.allCases.enumerated()), id: \.element.id) { index, item in
-                groupChip(item).offset(offset(angle: DialMath.spread(index: index, count: 4, from: 18, to: 80), distance: radius - 72))
-            }
-        case .light:
-            let items = lightParameters
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                parameterChip(item).offset(offset(angle: DialMath.spread(index: index, count: items.count, from: 14, to: 80), distance: radius - 58))
-            }
-        case .look:
-            let locked = camera.isLookLocked
-            chip(id: "dial.autoLook", label: "Auto look", selected: camera.isAutoLookActive, enabled: !locked) { Text("Auto") } action: {
-                Haptics.tap(); camera.enableAutoLook()
-            }
-            .offset(offset(angle: 24, distance: radius - 60))
-            chip(id: "dial.film", label: "Film: \(camera.lookTitle)", selected: !camera.isAutoLookActive && !locked, enabled: !locked) { Text("Film") } action: {
-                Haptics.tap(); if camera.isAutoLookActive { camera.select(profile: camera.profile) }
-            }
-            .offset(offset(angle: 45, distance: radius - 60))
-            chip(id: "looksButton", label: "All looks", selected: false) { Text("All") } action: { go(.looks) }
-                .offset(offset(angle: 66, distance: radius - 60))
-        case .tools:
-            let items: [Tool] = [.flash, .timer, .lens, .flip, .mode]
-            ForEach(Array(items.enumerated()), id: \.element.rawValue) { index, item in
-                toolChip(item).offset(offset(angle: DialMath.spread(index: index, count: items.count, from: 14, to: 80), distance: radius - 58))
-            }
-        case .go:
-            placeChip("person.2", "Albums", id: "albumsButton", dot: backend.activeSharing != nil) { go(.albums) }
-                .offset(offset(angle: 22, distance: radius - 66))
-            placeChip("film", "Rolls", id: "rollsButton") { go(.rolls) }
-                .offset(offset(angle: 47, distance: radius - 66))
-            placeChip("gearshape", "Settings", id: "settingsButton") { go(.settings) }
-                .offset(offset(angle: 72, distance: radius - 66))
+        case .none: homeRing
+        case .light: lightRing
+        case .look: lookRing
+        case .tools: toolsRing
+        case .go: goRing
         }
     }
 
+    private func spot(_ index: Int, of count: Int, from: Double, to: Double, inset: CGFloat) -> CGSize {
+        let angle: Double = DialMath.spread(index: index, count: count, from: from, to: to)
+        return offset(angle: angle, distance: radius - inset)
+    }
+
+    private var homeRing: some View {
+        let items: [DialGroup] = DialGroup.allCases
+        return ForEach(items.indices, id: \.self) { index in
+            groupChip(items[index]).offset(spot(index, of: items.count, from: 18, to: 80, inset: 72))
+        }
+    }
+
+    private var lightRing: some View {
+        let items: [DialParameter] = lightParameters
+        return ForEach(items.indices, id: \.self) { index in
+            parameterChip(items[index]).offset(spot(index, of: items.count, from: 14, to: 80, inset: 58))
+        }
+    }
+
+    private var toolsRing: some View {
+        let items: [Tool] = [.flash, .timer, .lens, .flip, .mode]
+        return ForEach(items.indices, id: \.self) { index in
+            toolChip(items[index]).offset(spot(index, of: items.count, from: 14, to: 80, inset: 58))
+        }
+    }
+
+    private var autoLookChip: some View {
+        let locked: Bool = camera.isLookLocked
+        return chip(id: "dial.autoLook", label: "Auto look", selected: camera.isAutoLookActive, enabled: !locked, content: { Text("Auto") }, action: {
+            Haptics.tap()
+            camera.enableAutoLook()
+        })
+    }
+
+    private var filmChip: some View {
+        let locked: Bool = camera.isLookLocked
+        let label: String = "Film: " + camera.lookTitle
+        let selected: Bool = !camera.isAutoLookActive && !locked
+        return chip(id: "dial.film", label: label, selected: selected, enabled: !locked, content: { Text("Film") }, action: {
+            Haptics.tap()
+            if camera.isAutoLookActive { camera.select(profile: camera.profile) }
+        })
+    }
+
+    private var allLooksChip: some View {
+        chip(id: "looksButton", label: "All looks", selected: false, content: { Text("All") }, action: { go(.looks) })
+    }
+
+    @ViewBuilder private var lookRing: some View {
+        autoLookChip.offset(offset(angle: 24, distance: radius - 60))
+        filmChip.offset(offset(angle: 45, distance: radius - 60))
+        allLooksChip.offset(offset(angle: 66, distance: radius - 60))
+    }
+
+    @ViewBuilder private var goRing: some View {
+        let sharing: Bool = backend.activeSharing != nil
+        placeChip("person.2", "Albums", id: "albumsButton", dot: sharing) { go(.albums) }
+            .offset(offset(angle: 22, distance: radius - 66))
+        placeChip("film", "Rolls", id: "rollsButton") { go(.rolls) }
+            .offset(offset(angle: 47, distance: radius - 66))
+        placeChip("gearshape", "Settings", id: "settingsButton") { go(.settings) }
+            .offset(offset(angle: 72, distance: radius - 66))
+    }
+
+    private var discLabel: String {
+        if let target { return target.title }
+        if let group { return group.title }
+        return "Controls"
+    }
+
+    private var discValue: String {
+        if let target { return valueLabel(target) }
+        return ""
+    }
+
+    private var discHint: String {
+        target == nil ? "Choose a control." : "Sweep along the dial to change the value."
+    }
+
     private var disc: some View {
-        Circle()
+        let plate = Circle()
             .fill(.ultraThinMaterial)
             .overlay(Circle().fill(Color.black.opacity(0.35)))
             .overlay(Circle().strokeBorder(Color.white.opacity(0.18)))
+        return plate
             .accessibilityElement()
-            .accessibilityLabel(target?.title ?? group?.title ?? "Controls")
-            .accessibilityValue(target.map { valueLabel($0) } ?? "")
-            .accessibilityHint(target == nil ? "Choose a control." : "Sweep along the dial to change the value.")
+            .accessibilityLabel(discLabel)
+            .accessibilityValue(discValue)
+            .accessibilityHint(discHint)
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: step(1)
@@ -419,18 +477,18 @@ struct CornerDial: View {
     }
 
     private func groupChip(_ item: DialGroup) -> some View {
-        chip(id: "dial.\(item.rawValue)", label: item.title, selected: false, size: 58) {
+        chip(id: "dial." + item.rawValue, label: item.title, selected: false, size: 58, content: {
             Text(item.title).font(Theme.body(13, weight: .semibold))
-        } action: { open(item) }
+        }, action: { open(item) })
         .accessibilityHint(item.hint)
     }
 
     private func parameterChip(_ item: DialParameter) -> some View {
-        chip(id: "dial.\(item.rawValue)", label: item.title, selected: item == parameter, size: 40) { Text(item.short) } action: {
+        chip(id: "dial." + item.rawValue, label: item.title, selected: item == parameter, size: 40, content: { Text(item.short) }, action: {
             Haptics.tick()
             syncFromDevice()
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { parameter = item }
-        }
+        })
     }
 
     @ViewBuilder private func toolChip(_ item: Tool) -> some View {
@@ -440,7 +498,7 @@ struct CornerDial: View {
                 Image(systemName: flashIcon).font(.system(size: 16, weight: .medium))
             } action: { use(.flash) }
         case .timer:
-            chip(id: "dial.timer", label: camera.timerSeconds == 0 ? "Self timer off" : "Self timer \(camera.timerSeconds) seconds",
+            chip(id: "dial.timer", label: timerSpoken,
                  selected: camera.timerSeconds != 0, size: 40) {
                 Image(systemName: "timer").font(.system(size: 16, weight: .medium))
             } action: { use(.timer) }
@@ -453,7 +511,7 @@ struct CornerDial: View {
                 Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 15, weight: .medium))
             } action: { use(.flip) }
         case .mode:
-            chip(id: "captureModeButton", label: "Capture mode: \(camera.captureMode.title), recording \(camera.plan.format.badge)",
+            chip(id: "captureModeButton", label: modeSpoken,
                  selected: camera.plan.format.isRAW, size: 40) {
                 Text(camera.plan.format.badge).font(Theme.label(9, weight: .bold))
             } action: { use(.mode) }
