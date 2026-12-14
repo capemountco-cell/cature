@@ -1,0 +1,14 @@
+# Function configuration only. The database and auth settings of the hosting project are managed
+# in the Supabase dashboard and are deliberately not described here (the project may be shared).
+[functions.cature-invite]
+verify_jwt = true
+
+[functions.cature-album]
+verify_jwt = true
+
+[functions.cature-account]
+verify_jwt = true
+
+[functions.cature-device]
+# Called before there is a session: it validates its own input and only ever creates a device identity.
+verify_jwt = false
