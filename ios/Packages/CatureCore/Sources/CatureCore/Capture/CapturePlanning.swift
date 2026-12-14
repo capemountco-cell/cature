@@ -90,6 +90,12 @@ public struct CapturePlan: Equatable, Sendable {
     public var bracketBiases: [Double]
     /// Set when the requested mode could not be honoured, so the UI can say why.
     public var fallbackReason: String?
+
+    public init(format: CaptureFormat, bracketBiases: [Double], fallbackReason: String? = nil) {
+        self.format = format
+        self.bracketBiases = bracketBiases
+        self.fallbackReason = fallbackReason
+    }
 }
 
 public enum CapturePlanner {

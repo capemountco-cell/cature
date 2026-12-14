@@ -59,9 +59,10 @@ final class PhotoRecord {
         self.captureModeRaw = mode.rawValue
         self.profileID = profile.id
         self.profileName = profile.name
-        self.editsData = (try? JSONEncoder().encode(edits)) ?? Data()
+        let encodedEdits = (try? JSONEncoder().encode(edits)) ?? Data()
+        self.editsData = encodedEdits
         self.embeddedProfileData = ProfileLibrary.profile(id: profile.id) == nil ? try? JSONEncoder().encode(profile) : nil
-        self.originalEditsData = self.editsData
+        self.originalEditsData = encodedEdits
         self.originalProfileID = profile.id
         self.renderVersion = 1
         self.width = width

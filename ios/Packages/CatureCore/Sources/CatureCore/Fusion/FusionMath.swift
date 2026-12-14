@@ -67,6 +67,11 @@ public enum FusionMath {
         public enum Outcome: String, Sendable { case fuse, fallbackSingleFrame }
         public var outcome: Outcome
         public var reason: String
+
+        public init(outcome: Outcome, reason: String) {
+            self.outcome = outcome
+            self.reason = reason
+        }
     }
 
     public static func decide(frameCount: Int, maxAlignmentShift: Double, longEdge: Double, ghostFraction: Double) -> Decision {
