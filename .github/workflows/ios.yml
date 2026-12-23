@@ -22,7 +22,8 @@ defaults:
 jobs:
   build:
     name: Test and build unsigned IPA
-    runs-on: macos-15
+    # Apple-silicon runners were turned away for capacity (Dec 2026); the Intel image has the same Xcode.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
