@@ -40,7 +40,8 @@ final class CatureUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 30))
         menu.tap()
         let chip = app.buttons["dial.\(group)"]
-        XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        // Generous waits: on a slow CI simulator the dial's animation alone can take several seconds.
+        XCTAssertTrue(chip.waitForExistence(timeout: 30))
         chip.tap()
     }
 
@@ -148,8 +149,8 @@ final class CatureUITests: XCTestCase {
         let app = launch(advanced: true)
         openDial(app, group: "look")
         let looks = app.buttons["looksButton"]
-        XCTAssertTrue(looks.waitForExistence(timeout: 10))
+        XCTAssertTrue(looks.waitForExistence(timeout: 30))
         looks.tap()
-        XCTAssertTrue(app.staticTexts["Silver Original"].waitForExistence(timeout: 10) || app.buttons["Films"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Silver Original"].waitForExistence(timeout: 30) || app.buttons["Films"].waitForExistence(timeout: 10))
     }
 }
