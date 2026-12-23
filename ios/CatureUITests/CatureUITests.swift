@@ -123,6 +123,25 @@ final class CatureUITests: XCTestCase {
         XCTAssertTrue(library.waitForExistence(timeout: 30))
         library.tap()
         XCTAssertTrue(app.buttons["libraryImport"].waitForExistence(timeout: 10), "The library should open with its Import button")
+        // One swipe down closes it all the way: no half-open stop, straight back to the camera.
+        app.swipeDown(velocity: .fast)
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.buttons["libraryImport"])
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(library.waitForExistence(timeout: 5) && library.isHittable, "The camera should be back after one swipe")
+    }
+
+    func testLibraryHandleCloses() {
+        let app = launch()
+        let library = app.buttons["galleryButton"]
+        XCTAssertTrue(library.waitForExistence(timeout: 30))
+        library.tap()
+        let close = app.buttons["libraryClose"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44, "The handle is a 44 pt target")
+        close.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["libraryImport"])
+        waitForExpectations(timeout: 10)
     }
 
     func testLooksListsFilms() {

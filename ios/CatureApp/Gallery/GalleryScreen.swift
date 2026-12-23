@@ -22,7 +22,8 @@ struct PhotoSelection: Identifiable {
 
 /// The library: developed photographs, newest first.
 struct GalleryScreen: View {
-    @Environment(\.dismiss) private var dismiss
+    /// Closes the library and returns to the camera.
+    var onClose: () -> Void = {}
     @EnvironmentObject private var darkroom: Darkroom
     @EnvironmentObject private var camera: CameraModel
     @Query(sort: \PhotoRecord.capturedAt, order: .reverse) private var photos: [PhotoRecord]
@@ -47,8 +48,18 @@ struct GalleryScreen: View {
     private let columnCount = 3
     private let gap: CGFloat = 3
     private let tileCorner: CGFloat = 8
-    /// A black band at the top of the sheet, so the grab handle has room and never sits on a photograph.
-    private let handleRoom: CGFloat = 26
+    /// A black band at the top, so the grab handle has room and never sits on a photograph.
+    /// Tall enough to be a 44 pt target: tapping the handle also closes the library.
+    private let handleRoom: CGFloat = 44
+
+    // Swipe down to close. The drag is followed only when it starts with the photographs scrolled to the top.
+    @State private var pull: CGFloat = 0
+    @State private var pulling: Bool?
+    @State private var scrollTop: CGFloat?
+    @State private var scrollRest: CGFloat?
+    /// How far past a drag the library must travel, or be flung, to close rather than spring back.
+    private let closeDistance: CGFloat = 110
+    private let closeFling: CGFloat = 260
 
     var body: some View {
         NavigationStack {
@@ -79,11 +90,12 @@ struct GalleryScreen: View {
             }
         }
         .tint(Theme.champagne)
-        // One height only: a swipe down closes the library outright, with no half-open stop.
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
-        .presentationBackground(Color.black)
+        .background(Color.black)
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: pull > 0 ? 28 : 0, topTrailingRadius: pull > 0 ? 28 : 0,
+                                          style: .continuous))
+        .offset(y: pull)
+        .simultaneousGesture(swipeToClose)
+        .accessibilityAction(.escape) { onClose() }
         // What is picked belongs to the photographs on show.
         .onChange(of: filter) { _, _ in selection.removeAll() }
         .toast($toast)
@@ -159,6 +171,7 @@ struct GalleryScreen: View {
     @ViewBuilder private var content: some View {
         if photos.isEmpty {
             VStack(spacing: 0) {
+                handle
                 EmptyState(systemName: "photo.on.rectangle.angled", title: "No photographs yet",
                            message: "Take a picture, or import one from your photo library or Files to develop it with Silver's film profiles.")
                 if importing { ProgressView().tint(Theme.champagne).padding(.bottom, 20) }
@@ -179,10 +192,17 @@ struct GalleryScreen: View {
                     }
                     .padding(.top, 8)
                     .padding(.bottom, 20)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: ScrollTopKey.self, value: g.frame(in: .named("libraryScroll")).minY)
+                    })
                 }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    Color.black.frame(height: handleRoom).accessibilityHidden(true)
+                .coordinateSpace(name: "libraryScroll")
+                .onPreferenceChange(ScrollTopKey.self) { y in
+                    scrollTop = y
+                    // The first reading is the resting top: the scroll view opens scrolled to the top.
+                    if scrollRest == nil { scrollRest = y }
                 }
+                .safeAreaInset(edge: .top, spacing: 0) { handle }
                 // Nothing sits over the photographs until one is tapped; then its controls slide up.
                 // The one menu button sits bottom right under the thumb; picking photos swaps it for their controls.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -195,6 +215,49 @@ struct GalleryScreen: View {
                 .animation(.spring(response: 0.32, dampingFraction: 0.86), value: selection.isEmpty)
             }
         }
+    }
+
+    /// The grab handle in its own black band. Dragging anywhere closes the library; so does tapping this.
+    private var handle: some View {
+        Button(action: onClose) {
+            Capsule().fill(Color.white.opacity(0.35)).frame(width: 40, height: 5)
+                .frame(maxWidth: .infinity, minHeight: handleRoom)
+                .background(Color.black)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close library")
+        .accessibilityHint("Returns to the camera. You can also swipe down.")
+        .accessibilityIdentifier("libraryClose")
+    }
+
+    /// True while the photographs are scrolled to the very top (or there is nothing to scroll).
+    private var atTop: Bool {
+        guard let top = scrollTop, let rest = scrollRest else { return true }
+        return top >= rest - 2
+    }
+
+    /// One swipe down closes the library. The library follows the finger exactly: the scroll view's own
+    /// rubber band at the top is taken off the offset, so photographs don't run ahead of the thumb.
+    private var swipeToClose: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { value in
+                let dy = value.translation.height, dx = value.translation.width
+                if pulling == nil { pulling = atTop && dy > 0 && dy > abs(dx) }
+                guard pulling == true else { return }
+                let overscroll = max(0, (scrollTop ?? 0) - (scrollRest ?? 0))
+                pull = max(0, dy - overscroll)
+            }
+            .onEnded { value in
+                defer { pulling = nil }
+                guard pulling == true else { return }
+                let flung = value.predictedEndTranslation.height - value.translation.height
+                if pull > closeDistance || (value.translation.height > 30 && flung > closeFling) {
+                    onClose()
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { pull = 0 }
+                }
+            }
     }
 
     /// Photographs drop into whichever column is shortest, keeping their own shape.
@@ -539,4 +602,10 @@ enum ImportSupport {
         if known.contains(s) { return s }
         return "jpg"
     }
+}
+
+/// The top edge of the library's photographs, in the scroll view's coordinates.
+private struct ScrollTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }

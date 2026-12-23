@@ -12,17 +12,21 @@ struct RootView: View {
             Theme.background.ignoresSafeArea()
             CameraScreen()
             MoreSheet()
+            // The library covers the whole screen over the live camera: no shrunken card behind it,
+            // no half-open stop. One swipe down closes it.
+            if model.destination == .gallery {
+                GalleryScreen(onClose: closeLibrary)
+                    .environmentObject(model)
+                    .environmentObject(model.settings)
+                    .environmentObject(model.darkroom)
+                    .environmentObject(model.camera)
+                    .environmentObject(model.backend)
+                    .preferredColorScheme(.dark)
+                    .transition(.move(edge: .bottom))
+                    .zIndex(1)
+            }
         }
-        // The library is a full-height sheet over the live camera; a swipe down closes it. Everything else still takes the whole screen.
-        .sheet(isPresented: libraryShown) {
-            GalleryScreen()
-                .environmentObject(model)
-                .environmentObject(model.settings)
-                .environmentObject(model.darkroom)
-                .environmentObject(model.camera)
-                .environmentObject(model.backend)
-                .preferredColorScheme(.dark)
-        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.9), value: model.destination == .gallery)
         .fullScreenCover(item: coverDestination) { destination in
             Group {
                 switch destination {
@@ -63,7 +67,7 @@ struct RootView: View {
             }
         }
         .onChange(of: model.destination) { _, destination in
-            // The camera stays live behind the library sheet.
+            // The camera stays live behind the library.
             if destination == nil || destination == .gallery {
                 model.camera.reloadRoll()
                 model.camera.engine.start()
@@ -74,11 +78,8 @@ struct RootView: View {
         .onChange(of: settings.hasOnboarded) { _, done in if done { model.camera.engine.start() } }
     }
 
-    private var libraryShown: Binding<Bool> {
-        Binding(
-            get: { model.destination == .gallery },
-            set: { shown in if !shown && model.destination == .gallery { model.destination = nil } }
-        )
+    private func closeLibrary() {
+        if model.destination == .gallery { model.destination = nil }
     }
 
     private var coverDestination: Binding<AppDestination?> {
