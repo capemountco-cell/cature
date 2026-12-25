@@ -14,10 +14,11 @@ struct PosePickerScreen: View {
     @State private var photoJob: PhotoPoseJob?
 
     enum Filter: Hashable {
-        case all, category(Pose.Category), yours
+        case all, popular, category(Pose.Category), yours
         var title: String {
             switch self {
             case .all: return "All"
+            case .popular: return "Popular"
             case .category(let c): return c.title
             case .yours: return "Yours"
             }
@@ -25,19 +26,23 @@ struct PosePickerScreen: View {
         var id: String {
             switch self {
             case .all: return "all"
+            case .popular: return "popular"
             case .category(let c): return c.rawValue
             case .yours: return "yours"
             }
         }
     }
 
-    private var filters: [Filter] { [.all] + Pose.Category.allCases.map { .category($0) } + [.yours] }
+    private var filters: [Filter] { [.all, .popular] + Pose.Category.allCases.map { .category($0) } + [.yours] }
 
     private var shown: [Pose] {
-        coach.allPoses.filter { pose in
+        if filter == .popular {
+            return PoseLibrary.popular.compactMap { id in coach.allPoses.first { $0.id == id } }.filter { $0.matches(query) }
+        }
+        return coach.allPoses.filter { pose in
             let kind: Bool
             switch filter {
-            case .all: kind = true
+            case .all, .popular: kind = true
             case .category(let c): kind = pose.category == c
             case .yours: kind = pose.isCustom || coach.isFavourite(pose)
             }

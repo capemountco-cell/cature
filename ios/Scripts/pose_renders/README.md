@@ -11,8 +11,8 @@ The app never calls an image model and holds no key.
    faceless ivory mannequin in exactly that pose, on flat chroma green (`raw/`).
 3. `POSE_MODEL=pose_landmarker_heavy.task python3 extract.py` (MediaPipe) keys out the green,
    writes 512×768 transparent PNGs to `cut/`, and reads each render's joints back into
-   `skeletons.json`. Copy `cut/*.png` to the app as `pose-*.png` and regenerate
-   `CatureCore/Posing/PoseRenders.swift` from `skeletons.json`.
+   `skeletons.json`. Then `python3 write_swift.py` copies `cut/*.png` into the app and writes
+   `CatureCore/Posing/PoseRenders.swift`.
 4. `python3 sheet.py sheet.png <names…>` draws the joints over the renders for checking.
 
 A pose matches against the joints read from its render when that reading has everyone in it and

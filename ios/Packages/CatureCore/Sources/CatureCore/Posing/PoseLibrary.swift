@@ -8,6 +8,14 @@ import Foundation
 public enum PoseLibrary {
     public static let all: [Pose] = standing + seated + mirror + two + group
 
+    /// The poses people use most right now, on social feeds and in advertising, in that order.
+    public static let popular: [String] = [
+        "laugh-candid", "wall-lean", "over-the-shoulder", "walking-stride", "coffee-walk", "peace-sign", "heart-hands",
+        "three-quarter-turn", "s-curve", "hand-on-hip", "leg-over-leg", "mirror-classic", "mirror-peace", "hand-over-face",
+        "twirl", "sunglasses-touch", "side-hug", "hand-in-hand", "couple-heart-hands", "group-walk-linked", "group-peace-3",
+        "chair-crossed-legs", "squat-elbows", "hug-knees",
+    ]
+
     public static func pose(id: String) -> Pose? { all.first { $0.id == id } }
 
     // MARK: Building blocks
@@ -143,6 +151,43 @@ public enum PoseLibrary {
         pose("power-stance", "Power stance", .standing,
              ["Feet wide.", "Fists on your hips.", "Chin up."],
              [figure(wideStance, leftHandOnHip, rightHandOnHip, { $0.leftThigh = 18; $0.rightThigh = -18 })]),
+        pose("laugh-candid", "Mid-laugh", .standing,
+             ["Think of something funny and really laugh.", "Bring one hand to your chest.", "Look down or away, not at the lens."],
+             [figure(weightOnLeft, { $0.rightUpperArm = -20; $0.rightForearm = 122; $0.leftUpperArm = 10; $0.leftForearm = 6; $0.head = 7 })]),
+        pose("peace-sign", "Peace sign", .standing,
+             ["Raise a peace sign beside your face.", "Tilt your head towards your hand.", "Big smile."],
+             [figure(weightOnLeft, { $0.leftUpperArm = 26; $0.leftForearm = -162; $0.rightUpperArm = -10; $0.rightForearm = -4; $0.head = 7 })]),
+        pose("heart-hands", "Heart hands", .standing,
+             ["Make a heart with both hands at your chest.", "Elbows out a little.", "Smile with your eyes."],
+             [figure({ $0.leftUpperArm = 22; $0.leftForearm = -146; $0.rightUpperArm = -22; $0.rightForearm = 146; $0.leftThigh = 4; $0.rightThigh = -4 })]),
+        pose("hand-over-face", "Hand over face", .standing,
+             ["Bring one hand up over part of your face.", "Peek through your fingers.", "Relax your shoulders."],
+             [figure(weightOnLeft, { $0.rightUpperArm = -14; $0.rightForearm = 166; $0.leftUpperArm = 10; $0.leftForearm = 6 })]),
+        pose("three-quarter-turn", "Three-quarter turn", .standing,
+             ["Turn your body halfway from the camera.", "Turn your face back to the lens.", "Hand on your front hip."],
+             [figure(leftHandOnHip, { $0.turn = 0.55; $0.torso = 3; $0.head = -9; $0.rightUpperArm = -8; $0.rightForearm = -4; $0.leftThigh = -4; $0.rightThigh = 8; $0.rightShin = -6 })]),
+        pose("s-curve", "S-curve", .standing,
+             ["Push your hip out to one side.", "Let your shoulders tilt the other way.", "Soften the opposite knee."],
+             [figure(armsLoose, { $0.torso = -7; $0.head = 6; $0.leftThigh = -8; $0.rightThigh = 12; $0.rightShin = -10 })]),
+        pose("leg-over-leg", "Leg over leg", .standing,
+             ["Cross one leg tightly over the other.", "Rest a hand on your hip.", "Stand tall, chin slightly up."],
+             [figure(leftHandOnHip, { $0.leftThigh = -9; $0.leftShin = -14; $0.rightThigh = 6; $0.rightShin = 6; $0.rightUpperArm = -8; $0.rightForearm = -4 })]),
+        pose("sunglasses-touch", "Sunglasses touch", .standing,
+             ["Touch the edge of your sunglasses.", "Chin down a little.", "Look just over the lens."],
+             [figure(weightOnLeft, { $0.leftUpperArm = 34; $0.leftForearm = -172; $0.rightUpperArm = -10; $0.rightForearm = -4; $0.head = 4 })]),
+        pose("coffee-walk", "Coffee walk", .standing,
+             ["Hold a cup at chest height.", "Walk slowly past the camera.", "Glance at the lens mid-step."],
+             [figure(strideLeft, { $0.rightUpperArm = -12; $0.rightForearm = 112 })]),
+        pose("back-pockets", "Look back", .standing,
+             ["Turn your back to the camera.", "Hands in your back pockets.", "Look back over your shoulder."],
+             [figure({ $0.turn = 0.3; $0.head = -16; $0.leftUpperArm = 14; $0.leftForearm = -12; $0.rightUpperArm = -14; $0.rightForearm = 12; $0.rightThigh = 6; $0.rightShin = -6 })]),
+        pose("jump", "Jump", .standing,
+             ["Count to three.", "Jump with your arms up.", "Tuck your feet under you."],
+             [figure({ $0.floor = 0.86; $0.leftUpperArm = 150; $0.leftForearm = 160; $0.rightUpperArm = -150; $0.rightForearm = -160
+                       $0.leftThigh = 34; $0.leftThighLength = 0.75; $0.leftShin = -28; $0.rightThigh = -34; $0.rightThighLength = 0.75; $0.rightShin = 28 })]),
+        pose("twirl", "Twirl", .standing,
+             ["Spin slowly on the spot.", "Let your arms float out.", "Look at the camera as you turn."],
+             [figure({ $0.leftUpperArm = 100; $0.leftForearm = 96; $0.rightUpperArm = -100; $0.rightForearm = -96; $0.leftThigh = -6; $0.rightThigh = 14; $0.rightShin = -22; $0.head = 6 })]),
     ]
 
     // MARK: Seated
@@ -172,6 +217,11 @@ public enum PoseLibrary {
         pose("floor-side-sit", "Side sit", .seated,
              ["Sit on the floor, legs folded to your right.", "Lean on your left hand.", "Turn your face to the light."],
              [figure({ $0.drop = 0.4; $0.torso = 12; $0.leftUpperArm = 32; $0.leftForearm = 24; $0.rightUpperArm = -16; $0.rightForearm = 40; $0.leftThigh = -70; $0.leftThighLength = 0.9; $0.leftShin = 80; $0.rightThigh = -80; $0.rightThighLength = 0.9; $0.rightShin = 70 })]),
+        pose("hug-knees", "Hug your knees", .seated,
+             ["Sit on the floor and pull your knees up.", "Wrap your arms around your legs.", "Rest your chin on your knees."],
+             [figure({ $0.drop = 0.42; $0.leftThigh = 168; $0.leftThighLength = 0.5; $0.leftShin = 4; $0.leftShinLength = 0.95
+                       $0.rightThigh = -168; $0.rightThighLength = 0.5; $0.rightShin = -4; $0.rightShinLength = 0.95
+                       $0.leftUpperArm = 16; $0.leftForearm = -96; $0.rightUpperArm = -16; $0.rightForearm = 96 })]),
     ]
 
     // MARK: Mirror selfies
@@ -195,6 +245,9 @@ public enum PoseLibrary {
         pose("mirror-hair", "Mirror, hand in hair", .mirror,
              ["Phone up in your right hand.", "Left hand in your hair.", "Tilt your head towards the raised arm."],
              [figure(weightOnLeft, phoneUp, leftHandInHair, { $0.head = 8 })]),
+        pose("mirror-peace", "Mirror peace sign", .mirror,
+             ["Phone up in your right hand.", "Peace sign with your other hand.", "Pop one knee."],
+             [figure(weightOnLeft, phoneUp, { $0.leftUpperArm = 30; $0.leftForearm = -160 })]),
     ]
 
     // MARK: Two people
@@ -234,6 +287,18 @@ public enum PoseLibrary {
                  if i == 0 { f.leftUpperArm = 96; f.leftForearm = 84; f.rightUpperArm = -10; f.rightForearm = -4; weightOnLeft(&f) }
                  else { armsCrossed(&f) }
              }),
+        pose("couple-heart-hands", "Heart above your heads", .two,
+             ["Stand side by side, close.", "Each raise one arm and make half a heart.", "Join your hands above your heads."],
+             row(2, height: 0.7, span: 0.24) { i, f in
+                 if i == 0 { f.leftUpperArm = 152; f.leftForearm = -138; f.rightUpperArm = -10; f.rightForearm = -4; f.head = 6 }
+                 else { f.rightUpperArm = -152; f.rightForearm = 138; f.leftUpperArm = 10; f.leftForearm = 4; f.head = -6 }
+             }),
+        pose("whisper", "Whisper", .two,
+             ["Stand close, side by side.", "Whisper something in their ear.", "Listener: laugh and look at the camera."],
+             row(2, height: 0.7, span: 0.22) { i, f in
+                 if i == 0 { f.torso = 10; f.head = 10; f.leftUpperArm = 20; f.leftForearm = -150; f.rightUpperArm = -10; f.rightForearm = -4 }
+                 else { f.head = -4; f.rightUpperArm = -20; f.rightForearm = 122; f.leftUpperArm = 10; f.leftForearm = 6 }
+             }),
     ]
 
     // MARK: Groups
@@ -268,6 +333,20 @@ public enum PoseLibrary {
              row(4, height: 0.56) { i, f in
                  weightOnLeft(&f)
                  if i % 2 == 0 { handsInPockets(&f) } else { armsCrossed(&f) }
+             }),
+        pose("group-walk-linked", "Walk together", .group,
+             ["Link arms in a line.", "Walk towards the camera together.", "Laugh and keep walking."],
+             row(4, height: 0.56) { i, f in
+                 f.leftThigh = i % 2 == 0 ? 14 : -10; f.leftShin = i % 2 == 0 ? 4 : -16
+                 f.rightThigh = i % 2 == 0 ? -10 : 14; f.rightShin = i % 2 == 0 ? -16 : 4
+                 f.leftUpperArm = i == 3 ? 14 : 30; f.leftForearm = i == 3 ? 8 : -40
+                 f.rightUpperArm = i == 0 ? -14 : -30; f.rightForearm = i == 0 ? -8 : 40
+             }),
+        pose("group-peace-3", "Peace signs, three", .group,
+             ["Stand close in a line.", "Everyone raise a peace sign.", "Lean in and smile."],
+             row(3, height: 0.62, span: 0.42) { i, f in
+                 f.leftUpperArm = 26; f.leftForearm = -162; f.rightUpperArm = -10; f.rightForearm = -4
+                 f.head = i == 0 ? 8 : (i == 2 ? -8 : 0); f.torso = i == 0 ? 4 : (i == 2 ? -4 : 0)
              }),
     ]
 }

@@ -20,8 +20,9 @@ and tone pipeline and a library of film-style profiles, and keeps every edit non
   lighting ratio, broad or short, rim light and high or low key. It is measured on the phone from
   the face's own brightness, and the automatic portrait look keeps dramatic shadows dark and gives
   flat light some shape. Nothing in the picture is generated or replaced.
-- **Poses.** A translucent mannequin in the viewfinder to match, rendered (Women or Men): 44 built-in poses (standing,
-  seated, mirror selfies, two people, groups of three to five), each with short steps, plus poses
+- **Poses.** A translucent mannequin in the viewfinder to match, rendered (Women or Men): 62 built-in poses (standing,
+  seated, mirror selfies, two people, groups of three to five), each with short steps, a Popular
+  set of the poses most used on social feeds and in ads, plus poses
   made from your own photographs. Bodies are read on the phone with Apple Vision; the limb that
   is furthest off turns orange with one plain hint, and "Shoot when matched" takes the photograph
   by itself. Hope, a spoken guide, talks you into the pose and chimes at a 97 % match. Her lines

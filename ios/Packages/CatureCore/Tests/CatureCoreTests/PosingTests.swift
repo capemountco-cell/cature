@@ -340,3 +340,12 @@ final class PoseRenderTests: XCTestCase {
         XCTAssertEqual(p.figures(for: .women), p.figures)
     }
 }
+
+
+final class PopularPoseTests: XCTestCase {
+    func testEveryPopularPoseExistsOnce() {
+        XCTAssertEqual(Set(PoseLibrary.popular).count, PoseLibrary.popular.count)
+        for id in PoseLibrary.popular { XCTAssertNotNil(PoseLibrary.pose(id: id), id) }
+        XCTAssertGreaterThanOrEqual(PoseLibrary.popular.count, 20)
+    }
+}
