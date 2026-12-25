@@ -55,6 +55,8 @@ struct GalleryScreen: View {
     // Swipe down to close. The drag is followed only when it starts with the photographs scrolled to the top.
     @State private var pull: CGFloat = 0
     @State private var pulling: Bool?
+    /// True while a finger is dragging across photographs to pick them.
+    @State private var painting = false
     @State private var scrollTop: CGFloat?
     @State private var scrollRest: CGFloat?
     /// How far past a drag the library must travel, or be flung, to close rather than spring back.
@@ -243,6 +245,8 @@ struct GalleryScreen: View {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { value in
                 let dy = value.translation.height, dx = value.translation.width
+                // Dragging across photographs to pick them never pulls the library closed.
+                if painting { pulling = false; pull = 0; return }
                 if pulling == nil { pulling = atTop && dy > 0 && dy > abs(dx) }
                 guard pulling == true else { return }
                 let overscroll = max(0, (scrollTop ?? 0) - (scrollRest ?? 0))
@@ -274,6 +278,18 @@ struct GalleryScreen: View {
             }
         }
         .padding(.horizontal, gap)
+        // Drag across photographs to pick many at once.
+        .background(GeometryReader { g in
+            DragSelectSurface(tiles: tileFrames(shown, width: g.size.width), picking: !selection.isEmpty,
+                              selection: $selection, painting: $painting)
+        })
+    }
+
+    /// Where each photograph sits on the collage: the same placement the columns above draw.
+    private func tileFrames(_ shown: [PhotoRecord], width: CGFloat) -> [(id: UUID, frame: Masonry.Frame)] {
+        let frames = Masonry.frames(aspects: shown.map { Masonry.aspect(width: $0.width, height: $0.height) },
+                                    count: columnCount, width: Double(width), gap: Double(gap))
+        return zip(shown, frames).map { ($0.id, $1) }
     }
 
     /// Filters and import, condensed into one menu button at the bottom right.
@@ -408,7 +424,8 @@ struct GalleryScreen: View {
             cellImage(photo, selected: selected)
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(picking ? (selected ? "Double tap to unpick." : "Double tap to pick.") : "Double tap to open. Touch and hold to pick.")
+        .accessibilityHint(picking ? (selected ? "Double tap to unpick." : "Double tap to pick.")
+                                   : "Double tap to open. Touch and hold to pick; keep holding and drag to pick more.")
         .accessibilityAction(named: selected ? "Unpick" : "Pick") {
             if selected { selection.remove(photo.id) } else { selection.insert(photo.id) }
         }

@@ -31,4 +31,37 @@ public enum Masonry {
         }
         return result
     }
+
+    /// A tile's place on the board, in points.
+    public struct Frame: Equatable, Sendable {
+        public var x, y, width, height: Double
+        public init(x: Double, y: Double, width: Double, height: Double) {
+            self.x = x; self.y = y; self.width = width; self.height = height
+        }
+        public var maxX: Double { x + width }
+        public var maxY: Double { y + height }
+        public func contains(_ px: Double, _ py: Double) -> Bool { px >= x && px < maxX && py >= y && py < maxY }
+    }
+
+    /// Where each item sits on a board `width` points wide, with `gap` points between and around the
+    /// columns and between tiles: the same placement as `columns` with no gap, as the library draws it.
+    /// Indexed like `aspects`.
+    public static func frames(aspects: [Double], count: Int, width: Double, gap: Double) -> [Frame] {
+        let n = max(1, count)
+        let lanes = columns(aspects: aspects, count: n)
+        let columnWidth = max(0, (width - Double(n + 1) * gap) / Double(n))
+        var out = Array(repeating: Frame(x: 0, y: 0, width: 0, height: 0), count: aspects.count)
+        for (lane, items) in lanes.enumerated() {
+            var y = 0.0
+            let x = gap + Double(lane) * (columnWidth + gap)
+            for i in items {
+                let raw = aspects[i]
+                let a = raw.isFinite && raw > 0 ? min(max(raw, aspectRange.lowerBound), aspectRange.upperBound) : fallbackAspect
+                let h = columnWidth / a
+                out[i] = Frame(x: x, y: y, width: columnWidth, height: h)
+                y += h + gap
+            }
+        }
+        return out
+    }
 }

@@ -149,6 +149,17 @@ supported device on iOS 17.
 - [ ] Largest Dynamic Type does not break the camera screen.
 - [ ] Smallest and largest supported screen sizes; Dynamic Island and home-button devices.
 
+## 13b. Picking many photographs
+
+- [ ] Touch and hold a photograph, then drag across a row without lifting: each one is picked,
+      with a tick of haptics per photograph.
+- [ ] Keep dragging down: every photograph between is picked; dragging back up unpicks the ones
+      you leave, and photographs picked before the drag stay picked.
+- [ ] Hold the finger near the bottom edge: the library scrolls and keeps picking; same at the top.
+- [ ] While picking, a sideways swipe from an unpicked photograph picks; from a picked one, unpicks.
+- [ ] While picking, a vertical swipe still scrolls; a drag down never closes the library.
+- [ ] A plain tap still picks or unpicks one photograph; a quick scroll never picks anything.
+
 ## 14. Silver for Mac
 
 - [ ] First open of the unzipped app needs right-click → Open; afterwards it opens normally and
