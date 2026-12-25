@@ -84,7 +84,6 @@ struct PosePickerScreen: View {
                 onDone()
             }, onCancel: { photoJob = nil })
         }
-        .accessibilityIdentifier("posePicker")
     }
 
     private var header: some View {
