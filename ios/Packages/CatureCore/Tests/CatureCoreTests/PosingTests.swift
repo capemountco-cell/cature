@@ -224,3 +224,119 @@ final class VoiceDirectorTests: XCTestCase {
         XCTAssertEqual(d.update(now: 0, score: 0.8, hint: nil, waiting: false, group: false, speaking: false), [.say("nearly-1")])
     }
 }
+
+final class MannequinTests: XCTestCase {
+    func testEveryPoseBuildsAWholeFigure() {
+        for pose in PoseLibrary.all {
+            for build in FigureBuild.allCases {
+                for s in pose.figures {
+                    let pieces = Mannequin.pieces(s, build: build)
+                    XCTAssertEqual(pieces.count, 15, "\(pose.id) \(build)")
+                    for p in pieces {
+                        XCTAssertTrue(p.outline.allSatisfy { $0.x.isFinite && $0.y.isFinite }, "\(pose.id) \(p.part)")
+                        XCTAssertGreaterThan(p.outline.count, 8)
+                    }
+                }
+            }
+        }
+    }
+
+    func testTheFigureSurroundsItsJoints() {
+        let s = PoseFigure().skeleton
+        let torso = Mannequin.pieces(s).first { $0.part == .torso }!.outline
+        let xs = torso.map(\.x), ys = torso.map(\.y)
+        XCTAssertLessThan(xs.min()!, s[.rightShoulder]!.x)
+        XCTAssertGreaterThan(xs.max()!, s[.leftShoulder]!.x)
+        XCTAssertLessThan(ys.min()!, s[.neck]!.y + 0.01)
+        XCTAssertGreaterThan(ys.max()!, s.hipCentre!.y)
+    }
+
+    func testBuildsDiffer() {
+        let s = PoseFigure().skeleton
+        func hipWidth(_ b: FigureBuild) -> Double {
+            let t = Mannequin.pieces(s, build: b).first { $0.part == .torso }!.outline
+            let y = s.hipCentre!.y
+            let near = t.filter { abs($0.y - y) < 0.02 }.map(\.x)
+            return near.max()! - near.min()!
+        }
+        XCTAssertGreaterThan(hipWidth(.women), hipWidth(.men))
+    }
+
+    /// Writes preview drawings when MANNEQUIN_PREVIEW names a folder. Not part of normal runs.
+    func testWritePreviews() throws {
+        guard let dir = ProcessInfo.processInfo.environment["MANNEQUIN_PREVIEW"] else { return }
+        var cells = ""
+        let ids = ["easy-lean", "hand-on-hip", "shade-eyes", "walking-stride", "hair-touch", "arms-crossed",
+                   "chair-knees-together", "squat-elbows", "mirror-classic", "side-hug", "back-hug", "group-linked-3"]
+        for (i, id) in ids.enumerated() {
+            let pose = PoseLibrary.pose(id: id)!
+            for (j, build) in FigureBuild.allCases.enumerated() {
+                let x = Double(i % 6) * 200 + Double(j) * 0, y = Double(i / 6) * 560 + Double(j) * 280
+                cells += "<g transform=\"translate(\(x),\(y))\"><rect width=\"190\" height=\"270\" rx=\"18\" fill=\"#1b1b1b\"/>"
+                cells += "<g transform=\"translate(-2,6)\" fill=\"url(#g)\" stroke=\"#8f8579\" stroke-opacity=\"0.55\" stroke-width=\"0.9\" stroke-linejoin=\"round\" filter=\"url(#s)\">"
+                cells += Mannequin.svg(pose.figures, build: build, size: 255) + "</g>"
+                cells += "<text x=\"12\" y=\"258\" fill=\"#f5f3ef\" font-family=\"Helvetica\" font-size=\"13\" font-weight=\"600\">\(pose.name) · \(build.title)</text></g>"
+            }
+        }
+        let svg = """
+        <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1120" viewBox="0 0 1200 1120" style="background:#0b0b0b">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6f1ea"/><stop offset="1" stop-color="#c4b9ab"/></linearGradient>
+        <filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-opacity="0.45"/></filter></defs>
+        \(cells)</svg>
+        """
+        try svg.write(toFile: dir + "/mannequins.svg", atomically: true, encoding: .utf8)
+    }
+}
+
+final class PoseGuideImageExport: XCTestCase {
+    /// Writes one 1024×1536 guide drawing per pose and build when POSE_GUIDES names a folder. The
+    /// 3:4 pose frame fills the width; 85.3 px of margin top and bottom. Not part of normal runs.
+    func testWriteGuides() throws {
+        guard let dir = ProcessInfo.processInfo.environment["POSE_GUIDES"] else { return }
+        let scale = 1024 / Pose.frameWidth, top = (1536 - scale) / 2
+        for pose in PoseLibrary.all {
+            for build in FigureBuild.allCases {
+                let paths = Mannequin.svg(pose.figures, build: build, size: scale)
+                let svg = """
+                <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536" viewBox="0 0 1024 1536">
+                <rect width="1024" height="1536" fill="#ece8e3"/>
+                <g transform="translate(0,\(top))" fill="#b9b2a8" stroke="#6f675d" stroke-width="2" stroke-linejoin="round">\(paths)</g></svg>
+                """
+                try svg.write(toFile: "\(dir)/\(pose.id)-\(build.rawValue).svg", atomically: true, encoding: .utf8)
+            }
+        }
+        let manifest = PoseLibrary.all.map { ["id": $0.id, "name": $0.name, "people": "\($0.people)", "category": $0.category.rawValue, "steps": $0.steps.joined(separator: " ")] }
+        try JSONSerialization.data(withJSONObject: manifest, options: .prettyPrinted).write(to: URL(fileURLWithPath: "\(dir)/poses.json"))
+    }
+}
+
+
+final class PoseRenderTests: XCTestCase {
+    func testEveryBuiltInPoseHasArtForBothBuilds() {
+        for pose in PoseLibrary.all {
+            for build in FigureBuild.allCases { XCTAssertTrue(pose.hasRender(build), "\(pose.id) \(build)") }
+        }
+    }
+
+    func testMostSoloPosesMatchWhatTheRenderShows() {
+        let solo = PoseLibrary.all.filter { $0.people == 1 }
+        let fromRender = solo.filter { PoseRenders.accepted["\($0.id)-women"] != nil }
+        XCTAssertGreaterThan(Double(fromRender.count) / Double(solo.count), 0.75)
+    }
+
+    func testAcceptedReadingsArePlausible() {
+        for (key, people) in PoseRenders.accepted {
+            for s in people {
+                let b = s.bounds!
+                XCTAssertGreaterThan(b.maxY - b.minY, 0.25, key)
+                XCTAssertGreaterThan(b.minX, -0.1, key); XCTAssertLessThan(b.maxX, Pose.frameWidth + 0.1, key)
+            }
+        }
+    }
+
+    func testCustomPosesNeverUseRenders() {
+        let p = Pose.custom(id: "easy-lean", name: "Mine", people: [PoseFigure().skeleton])!
+        XCTAssertFalse(p.hasRender(.women))
+        XCTAssertEqual(p.figures(for: .women), p.figures)
+    }
+}

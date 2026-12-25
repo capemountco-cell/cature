@@ -13,6 +13,7 @@ struct PhotoPoseJob: Identifiable {
 /// picture. The photograph is read on this iPhone, not changed and not sent anywhere.
 struct PoseFromPhotoSheet: View {
     let job: PhotoPoseJob
+    var build: FigureBuild = .women
     var onSave: (Pose) -> Void
     var onCancel: () -> Void
 
@@ -79,7 +80,7 @@ struct PoseFromPhotoSheet: View {
                         let rect = PoseGuideOverlay.pictureRect(frame: size, in: canvasSize)
                         func map(_ p: BodyPoint) -> CGPoint { CGPoint(x: rect.minX + p.x * rect.height, y: rect.minY + p.y * rect.height) }
                         for s in people {
-                            PoseGuideOverlay.draw(s, in: &context, map: map, unit: rect.height, body: Color.white.opacity(0.55), off: nil)
+                            PoseGuideOverlay.draw(s, in: &context, map: map, unit: rect.height, build: build, style: .photo, off: nil)
                             for p in s.joints.values {
                                 let c = map(p)
                                 context.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(Theme.champagne))

@@ -31,6 +31,23 @@ public struct Pose: Codable, Identifiable, Equatable, Sendable {
 
     public var people: Int { figures.count }
 
+    /// The figures to match for a build. A built-in pose uses the joints read back from its render,
+    /// so what is shown and what is matched are the same, when that reading has everyone in it and
+    /// agrees with the pose; otherwise the pose's own figures.
+    public func figures(for build: FigureBuild) -> [Skeleton] {
+        guard !isCustom else { return figures }
+        return PoseRenders.accepted["\(id)-\(build.rawValue)"] ?? figures
+    }
+
+    /// True when a rendered figure ships with the app for this build.
+    public func hasRender(_ build: FigureBuild) -> Bool {
+        !isCustom && PoseRenders.art.contains("\(id)-\(build.rawValue)")
+    }
+
+    /// Where a rendered figure sits relative to the pose frame: it is 1024×1536, the 3:4 frame fills
+    /// its width, so it runs from -0.0625 to 1.0625 of the frame's height.
+    public static let renderTop = -0.0625, renderHeight = 1.125
+
     /// Width of the frame poses are drawn in (portrait 3:4).
     public static let frameWidth = 0.75
 
@@ -63,12 +80,12 @@ public struct Pose: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// Scales and moves several skeletons together so the group fills the frame with a margin.
-    static func fitGroup(_ people: [Skeleton], width: Double, margin: Double = 0.06) -> [Skeleton] {
+    static func fitGroup(_ people: [Skeleton], width: Double, margin: Double = 0.06, maxScale: Double = .infinity) -> [Skeleton] {
         let points = people.flatMap { $0.joints.values }
         guard let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
               let minY = points.map(\.y).min(), let maxY = points.map(\.y).max() else { return people }
         let w = max(maxX - minX, 1e-6), h = max(maxY - minY, 1e-6)
-        let s = min((width - 2 * margin) / w, (1 - 2 * margin) / h)
+        let s = min((width - 2 * margin) / w, (1 - 2 * margin) / h, maxScale)
         let ox = (width - w * s) / 2 - minX * s
         let oy = (1 - margin) - maxY * s
         return people.map { Skeleton($0.joints.mapValues { BodyPoint($0.x * s + ox, $0.y * s + oy) }) }

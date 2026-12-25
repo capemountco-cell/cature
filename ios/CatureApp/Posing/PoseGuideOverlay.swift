@@ -9,6 +9,10 @@ struct PoseGuideOverlay: View {
     /// Per figure, the limb to colour as "move this".
     var offLimbs: [Limb?] = []
     var matched = false
+    var build: FigureBuild = .women
+    /// The rendered figure to show, if the pose has one; drawn in place of the mannequin.
+    var art: UIImage? = nil
+    var mirrored = false
     /// The camera frame's size, to fit the figure to the picture exactly.
     var frameSize: CGSize
 
@@ -21,13 +25,21 @@ struct PoseGuideOverlay: View {
             func map(_ p: BodyPoint) -> CGPoint {
                 CGPoint(x: rect.minX + (p.x + dx) * rect.height, y: rect.minY + p.y * rect.height)
             }
-            let body = matched ? Theme.champagne : Color.white
-            for (i, s) in figures.enumerated() {
-                let off = i < offLimbs.count ? offLimbs[i] : nil
-                Self.draw(s, in: &context, map: map, unit: rect.height, body: body, off: off)
+            if let art {
+                Self.drawArt(art, in: &context, map: map, unit: rect.height, mirrored: mirrored)
+                // Only the limb to move is drawn over the render, in amber.
+                for (i, s) in figures.enumerated() {
+                    guard i < offLimbs.count, let off = offLimbs[i] else { continue }
+                    Self.drawLimb(off, of: s, in: &context, map: map, build: build)
+                }
+            } else {
+                for (i, s) in figures.enumerated() {
+                    let off = i < offLimbs.count ? offLimbs[i] : nil
+                    Self.draw(s, in: &context, map: map, unit: rect.height, build: build, style: matched ? .matched : .viewfinder, off: off)
+                }
             }
         }
-        .opacity(matched ? 0.6 : 0.45)
+        .opacity(art != nil ? (matched ? 0.72 : 0.58) : (matched ? 0.62 : 0.5))
         .animation(.easeOut(duration: 0.2), value: matched)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -40,61 +52,109 @@ struct PoseGuideOverlay: View {
         return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
     }
 
-    /// Draws one figure. `unit` is the picture's height in points; widths are fractions of it.
-    static func draw(_ s: Skeleton, in context: inout GraphicsContext, map: (BodyPoint) -> CGPoint, unit: CGFloat,
-                     body: Color, off: Limb?) {
-        let size = figureHeight(s)
-        let u = unit * size / 8   // one "head" of this figure, in points
-        func line(_ a: BodyJoint, _ b: BodyJoint, width: CGFloat, limb: Limb?) {
-            guard let p = s[a], let q = s[b] else { return }
-            var path = Path(); path.move(to: map(p)); path.addLine(to: map(q))
-            let color = (limb != nil && limb == off) ? Theme.amber : body
-            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
+    enum Style { case viewfinder, matched, card, photo }
+
+    /// Draws a rendered figure where the pose frame maps, flipped for a mirror view.
+    static func drawArt(_ art: UIImage, in context: inout GraphicsContext, map: (BodyPoint) -> CGPoint, unit: CGFloat, mirrored: Bool) {
+        let topLeft = map(BodyPoint(0, Pose.renderTop))
+        let rect = CGRect(x: topLeft.x, y: topLeft.y, width: unit * CGFloat(Pose.frameWidth),
+                          height: unit * CGFloat(Pose.renderHeight))
+        var c = context
+        if mirrored {
+            c.translateBy(x: rect.midX, y: 0); c.scaleBy(x: -1, y: 1); c.translateBy(x: -rect.midX, y: 0)
         }
-        // Torso: a soft quadrilateral from shoulders to hips.
-        if let ls = s[.leftShoulder], let rs = s[.rightShoulder], let lh = s[.leftHip], let rh = s[.rightHip] {
-            var torso = Path()
-            torso.move(to: map(ls)); torso.addLine(to: map(rs)); torso.addLine(to: map(rh)); torso.addLine(to: map(lh)); torso.closeSubpath()
-            let color = off == .torso ? Theme.amber : body
-            context.fill(torso, with: .color(color))
-            context.stroke(torso, with: .color(color), style: StrokeStyle(lineWidth: u * 0.55, lineJoin: .round))
-        }
-        line(.neck, .head, width: u * 0.35, limb: nil)
-        line(.leftShoulder, .leftElbow, width: u * 0.42, limb: .leftUpperArm)
-        line(.leftElbow, .leftWrist, width: u * 0.34, limb: .leftForearm)
-        line(.rightShoulder, .rightElbow, width: u * 0.42, limb: .rightUpperArm)
-        line(.rightElbow, .rightWrist, width: u * 0.34, limb: .rightForearm)
-        line(.leftHip, .leftKnee, width: u * 0.58, limb: .leftThigh)
-        line(.leftKnee, .leftAnkle, width: u * 0.44, limb: .leftShin)
-        line(.rightHip, .rightKnee, width: u * 0.58, limb: .rightThigh)
-        line(.rightKnee, .rightAnkle, width: u * 0.44, limb: .rightShin)
-        if let head = s[.head] {
-            let c = map(head)
-            let rect = CGRect(x: c.x - u * 0.42, y: c.y - u * 0.62, width: u * 0.84, height: u * 1.04)
-            context.fill(Path(ellipseIn: rect), with: .color(body))
+        c.draw(Image(uiImage: art), in: rect)
+    }
+
+    static func drawLimb(_ limb: Limb, of s: Skeleton, in context: inout GraphicsContext, map: (BodyPoint) -> CGPoint, build: FigureBuild) {
+        for piece in Mannequin.pieces(s, build: build) where piece.part.limb == limb {
+            var path = Path()
+            for (i, p) in piece.outline.enumerated() { if i == 0 { path.move(to: map(p)) } else { path.addLine(to: map(p)) } }
+            path.closeSubpath()
+            context.fill(path, with: .color(Theme.amber.opacity(0.85)))
         }
     }
 
-    /// How tall the figure would stand, from its spine (neck to hips is about 2.6 of 8 heads), so
-    /// limb widths look right for seated and crouched figures too.
-    static func figureHeight(_ s: Skeleton) -> CGFloat {
-        guard let n = s[.neck], let h = s.hipCentre else { return 0.8 }
-        let spine = hypot(n.x - h.x, n.y - h.y)
-        return CGFloat(max(0.15, spine / 2.6 * 8))
+    /// Draws one figure as a shaded mannequin. `unit` is the picture's height in points.
+    static func draw(_ s: Skeleton, in context: inout GraphicsContext, map: (BodyPoint) -> CGPoint, unit: CGFloat,
+                     build: FigureBuild, style: Style, off: Limb?) {
+        let pieces = Mannequin.pieces(s, build: build)
+        guard !pieces.isEmpty else { return }
+        let u = CGFloat(Mannequin.unit(s)) * unit
+        var minP = CGPoint(x: CGFloat.infinity, y: CGFloat.infinity), maxP = CGPoint(x: -CGFloat.infinity, y: -CGFloat.infinity)
+        let paths: [(Mannequin.Part, Path)] = pieces.map { piece in
+            var path = Path()
+            for (i, p) in piece.outline.enumerated() {
+                let q = map(p)
+                minP.x = min(minP.x, q.x); minP.y = min(minP.y, q.y); maxP.x = max(maxP.x, q.x); maxP.y = max(maxP.y, q.y)
+                if i == 0 { path.move(to: q) } else { path.addLine(to: q) }
+            }
+            path.closeSubpath()
+            return (piece.part, path)
+        }
+        let (light, dark, edge): (Color, Color, Color) = {
+            switch style {
+            case .card: return (Color(hex: 0xF6F1EA), Color(hex: 0xC4B9AB), Color(hex: 0x8F8579).opacity(0.6))
+            case .viewfinder: return (Color.white, Color(hex: 0xD6D1C9), Color.black.opacity(0.35))
+            case .matched: return (Color(hex: 0xF1E7D0), Color(hex: 0xC8B896), Color.black.opacity(0.3))
+            case .photo: return (Color.white.opacity(0.75), Color(hex: 0xD6D1C9).opacity(0.75), Color.black.opacity(0.35))
+            }
+        }()
+        // Light from the top left, as in a studio.
+        let shading = GraphicsContext.Shading.linearGradient(Gradient(colors: [light, dark]), startPoint: minP, endPoint: maxP)
+        let line = StrokeStyle(lineWidth: max(0.6, u * 0.035), lineJoin: .round)
+        context.drawLayer { layer in
+            layer.addFilter(.shadow(color: .black.opacity(style == .card ? 0.45 : 0.25), radius: style == .card ? 4 : 2, x: 0, y: style == .card ? 3 : 1))
+            for (part, path) in paths {
+                if let limb = part.limb, limb == off {
+                    layer.fill(path, with: .color(Theme.amber))
+                } else {
+                    layer.fill(path, with: shading)
+                }
+                layer.stroke(path, with: .color(edge), style: line)
+            }
+        }
     }
 }
 
 /// A small drawing of a pose, for the picker.
+/// Rendered figures bundled with the app (made once with an image model from Silver's own pose
+/// drawings; see Scripts/pose_renders). Loaded on demand and kept in memory.
+enum PoseArt {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func image(_ pose: Pose, _ build: FigureBuild) -> UIImage? {
+        guard pose.hasRender(build) else { return nil }
+        let name = "pose-\(pose.id)-\(build.rawValue)"
+        if let hit = cache.object(forKey: name as NSString) { return hit }
+        guard let path = Bundle.main.path(forResource: name, ofType: "png"), let img = UIImage(contentsOfFile: path) else { return nil }
+        cache.setObject(img, forKey: name as NSString)
+        return img
+    }
+}
+
 struct PoseThumbnail: View {
     let pose: Pose
+    var build: FigureBuild = .women
 
     var body: some View {
         Canvas { context, size in
             let h = size.height, w = size.width
             let dx = (w / h - Pose.frameWidth) / 2
             func map(_ p: BodyPoint) -> CGPoint { CGPoint(x: (p.x + dx) * h, y: p.y * h) }
-            for s in pose.figures {
-                PoseGuideOverlay.draw(s, in: &context, map: map, unit: h, body: Color(hex: 0xE9E4DA), off: nil)
+            // A soft floor shadow under the feet.
+            let feet = pose.figures(for: build).flatMap { [$0[.leftAnkle], $0[.rightAnkle]] }.compactMap { $0 }
+            if let lo = feet.map(\.y).max(), let l = feet.map(\.x).min(), let r = feet.map(\.x).max() {
+                let a = map(BodyPoint(l, lo)), b = map(BodyPoint(r, lo))
+                let rect = CGRect(x: a.x - h * 0.06, y: a.y + h * 0.01, width: b.x - a.x + h * 0.12, height: h * 0.03)
+                context.fill(Path(ellipseIn: rect), with: .color(.black.opacity(0.35)))
+            }
+            if let art = PoseArt.image(pose, build) {
+                PoseGuideOverlay.drawArt(art, in: &context, map: map, unit: h, mirrored: false)
+            } else {
+                for s in pose.figures {
+                    PoseGuideOverlay.draw(s, in: &context, map: map, unit: h, build: build, style: .card, off: nil)
+                }
             }
         }
         .accessibilityHidden(true)

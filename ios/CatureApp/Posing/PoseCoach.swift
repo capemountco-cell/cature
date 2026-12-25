@@ -15,6 +15,8 @@ final class PoseCoach: ObservableObject {
     @Published private(set) var mirrorView = false
     @Published var shootWhenMatched = false { didSet { defaults.set(shootWhenMatched, forKey: Keys.autoShoot); heldSince = nil } }
     @Published private(set) var customPoses: [Pose] = []
+    /// How the figure is drawn: Women or Men.
+    @Published var build: FigureBuild = .women { didSet { defaults.set(build.rawValue, forKey: Keys.build) } }
     @Published private(set) var favourites: Set<String> = []
     /// 0...1 while holding a match with Shoot when matched on.
     @Published private(set) var holdProgress: Double = 0
@@ -46,12 +48,14 @@ final class PoseCoach: ObservableObject {
         static let autoShoot = "poseShootWhenMatched"
         static let favourites = "favoritePoseIDs"
         static let voice = "poseVoiceGuide"
+        static let build = "poseFigureBuild"
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         shootWhenMatched = defaults.bool(forKey: Keys.autoShoot)
         voiceOn = defaults.object(forKey: Keys.voice) as? Bool ?? true
+        build = FigureBuild(rawValue: defaults.string(forKey: Keys.build) ?? "") ?? .women
         favourites = Set(defaults.stringArray(forKey: Keys.favourites) ?? [])
         customPoses = Self.loadCustom()
     }
@@ -62,7 +66,8 @@ final class PoseCoach: ObservableObject {
     /// The figures to draw, turned to match the picture.
     var shownFigures: [Skeleton] {
         guard let pose else { return [] }
-        return mirrorView ? pose.mirrored().figures : pose.figures
+        let figures = pose.figures(for: build)
+        return mirrorView ? figures.map { $0.mirrored(around: Pose.frameWidth / 2) }.reversed() : figures
     }
 
     var currentStep: String? {

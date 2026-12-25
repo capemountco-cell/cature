@@ -48,6 +48,7 @@ struct PosePickerScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            buildPicker
             search
             chips
             ScrollView {
@@ -77,7 +78,7 @@ struct PosePickerScreen: View {
             photoItem = nil
         }
         .sheet(item: $photoJob) { job in
-            PoseFromPhotoSheet(job: job, onSave: { pose in
+            PoseFromPhotoSheet(job: job, build: coach.build, onSave: { pose in
                 coach.save(custom: pose)
                 coach.start(pose, frontCamera: frontCamera)
                 photoJob = nil
@@ -107,6 +108,29 @@ struct PosePickerScreen: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("posePickerClose")
         }
+    }
+
+    /// The figure's shape: only how it is drawn changes.
+    private var buildPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(FigureBuild.allCases, id: \.self) { b in
+                let on = coach.build == b
+                Button { Haptics.tick(); coach.build = b } label: {
+                    Text(b.title).font(Theme.body(14, weight: .semibold))
+                        .foregroundStyle(on ? Color.black : Theme.text)
+                        .padding(.horizontal, 18).frame(minHeight: 44)
+                        .background(Capsule().fill(on ? Theme.text : Color.clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("poseBuild.\(b.rawValue)")
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(Color(hex: 0x1A1A1A)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Figure")
     }
 
     private var search: some View {
@@ -155,7 +179,7 @@ struct PosePickerScreen: View {
                 onDone()
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
-                    PoseThumbnail(pose: pose)
+                    PoseThumbnail(pose: pose, build: coach.build)
                         .frame(maxWidth: .infinity).frame(height: 190)
                         .padding(.top, 6)
                     Text(pose.name).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.text)

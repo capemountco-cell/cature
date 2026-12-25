@@ -9,7 +9,9 @@ struct PoseLayer: View {
     var body: some View {
         if coach.isActive {
             PoseGuideOverlay(figures: coach.shownFigures, offLimbs: coach.offLimbs,
-                             matched: (coach.score ?? 0) >= PoseCoach.matchedAt, frameSize: frameSize)
+                             matched: (coach.score ?? 0) >= PoseCoach.matchedAt, build: coach.build,
+                             art: coach.pose.flatMap { PoseArt.image($0, coach.build) }, mirrored: coach.mirrorView,
+                             frameSize: frameSize)
                 .transition(.opacity)
         }
     }

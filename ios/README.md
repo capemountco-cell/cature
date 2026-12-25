@@ -20,13 +20,15 @@ and tone pipeline and a library of film-style profiles, and keeps every edit non
   lighting ratio, broad or short, rim light and high or low key. It is measured on the phone from
   the face's own brightness, and the automatic portrait look keeps dramatic shadows dark and gives
   flat light some shape. Nothing in the picture is generated or replaced.
-- **Poses.** A translucent figure in the viewfinder to match: 44 built-in poses (standing,
+- **Poses.** A translucent mannequin in the viewfinder to match, rendered (Women or Men): 44 built-in poses (standing,
   seated, mirror selfies, two people, groups of three to five), each with short steps, plus poses
   made from your own photographs. Bodies are read on the phone with Apple Vision; the limb that
   is furthest off turns orange with one plain hint, and "Shoot when matched" takes the photograph
   by itself. Hope, a spoken guide, talks you into the pose and chimes at a 97 % match. Her lines
   were recorded once with ElevenLabs (`Scripts/make_voice.py`) and ship in the app, so she
-  answers instantly, offline, with no key on the phone. Nothing alters the photograph.
+  answers instantly, offline, with no key on the phone. The mannequin pictures were rendered once
+  with an image model from Silver's own pose drawings (`Scripts/pose_renders`) and also ship in
+  the app. Nothing alters the photograph.
 - **Rendering.** A scene-linear BT.2020 pipeline: white balance, film colour response, density,
   a sensitometric tone curve, OKLab colour controls, gamut compression, halation, bloom,
   diffusion and procedural grain. 52 bundled profiles in four families.

@@ -26,14 +26,14 @@ public enum PoseLibrary {
         let points = skeletons.flatMap { $0.joints.values }
         let margin = 0.02
         if points.contains(where: { $0.x < margin || $0.x > Pose.frameWidth - margin || $0.y < margin || $0.y > 1 - margin }) {
-            skeletons = Pose.fitGroup(skeletons, width: Pose.frameWidth, margin: margin + 0.01)
+            skeletons = Pose.fitGroup(skeletons, width: Pose.frameWidth, margin: margin + 0.01, maxScale: 1)
         }
         return Pose(id: id, name: name, category: category, steps: steps, figures: skeletons)
     }
 
     /// Several figures side by side, evenly spaced across the frame.
-    private static func row(_ count: Int, height: Double, floor: Double = 0.95, _ each: (Int, inout PoseFigure) -> Void) -> [PoseFigure] {
-        let span = Pose.frameWidth * 0.78
+    private static func row(_ count: Int, height: Double, floor: Double = 0.95, span: Double = Pose.frameWidth * 0.78,
+                            _ each: (Int, inout PoseFigure) -> Void) -> [PoseFigure] {
         let start = (Pose.frameWidth - span) / 2
         return (0..<count).map { i in
             var f = PoseFigure()
@@ -61,10 +61,11 @@ public enum PoseLibrary {
     private static let crossedAnkles: Tweak = { $0.leftThigh = -5; $0.leftShin = -11; $0.rightThigh = 5; $0.rightShin = 10 }
     private static let wideStance: Tweak = { $0.leftThigh = 14; $0.leftShin = 4; $0.rightThigh = -14; $0.rightShin = -4 }
     /// On a chair, facing the camera: thighs point at the lens, so they look short.
+    /// Side-on, which reads clearly as sitting: thighs level towards the left of the picture, shins down.
     private static let onChair: Tweak = {
-        $0.drop = 0.2
-        $0.leftThigh = -4; $0.leftThighLength = 0.35; $0.leftShin = -2
-        $0.rightThigh = 4; $0.rightThighLength = 0.35; $0.rightShin = 2
+        $0.turn = 0.35; $0.torso = 4; $0.drop = 0.25
+        $0.leftThigh = -84; $0.leftThighLength = 0.95; $0.leftShin = -4
+        $0.rightThigh = -80; $0.rightThighLength = 0.95; $0.rightShin = 2
     }
     private static let squat: Tweak = {
         $0.drop = 0.3
@@ -149,10 +150,10 @@ public enum PoseLibrary {
     static let seated: [Pose] = [
         pose("chair-knees-together", "Knees together", .seated,
              ["Sit with your knees together, feet flat.", "Hands resting on your knees.", "Sit up tall."],
-             [figure(onChair, handsOnKnees)]),
+             [figure(onChair, { $0.x = 0.45; $0.leftUpperArm = -12; $0.leftForearm = -30; $0.rightUpperArm = -16; $0.rightForearm = -34 })]),
         pose("chair-crossed-legs", "Crossed legs", .seated,
              ["Sit back in the chair.", "Cross your left leg over your right.", "Rest your hands on your top knee."],
-             [figure(onChair, { $0.leftThigh = -24; $0.leftThighLength = 0.5; $0.leftShin = 12; $0.leftUpperArm = 6; $0.leftForearm = -30; $0.rightUpperArm = -4; $0.rightForearm = 40 })]),
+             [figure(onChair, { $0.x = 0.45; $0.leftThigh = -70; $0.leftShin = 30; $0.leftUpperArm = -12; $0.leftForearm = -32; $0.rightUpperArm = -16; $0.rightForearm = -36 })]),
         pose("squat-elbows", "Elbows on knees", .seated,
              ["Crouch down, knees apart.", "Rest both elbows on your knees.", "Let your hands hang in front."],
              [figure(squat, { $0.leftUpperArm = 30; $0.leftForearm = -20; $0.rightUpperArm = -30; $0.rightForearm = 20 })]),
@@ -187,7 +188,7 @@ public enum PoseLibrary {
              [figure(squat, phoneUp, { $0.leftThigh = 30; $0.rightThigh = -30; $0.leftUpperArm = 20; $0.leftForearm = -30 })]),
         pose("mirror-chair", "Mirror on a chair", .mirror,
              ["Sit with your knees together, feet flat.", "Phone up in your right hand.", "Rest the other hand on your knee, legs together."],
-             [figure(onChair, phoneUp, { $0.leftUpperArm = 12; $0.leftForearm = -22 })]),
+             [figure(onChair, phoneUp, { $0.x = 0.45; $0.leftUpperArm = -12; $0.leftForearm = -30 })]),
         pose("mirror-side", "Mirror side-on", .mirror,
              ["Turn side-on to the mirror.", "Step your front foot forward.", "Phone up, elbow in."],
              [figure(phoneUp, { $0.turn = 0.4; $0.torso = -4; $0.leftThigh = -10; $0.leftShin = 4; $0.leftUpperArm = 8; $0.leftForearm = 4 })]),
@@ -201,7 +202,7 @@ public enum PoseLibrary {
     static let two: [Pose] = [
         pose("side-hug", "Side hug", .two,
              ["Stand side by side, close.", "Arm round each other's waist.", "Lean your heads in."],
-             row(2, height: 0.72) { i, f in
+             row(2, height: 0.72, span: 0.21) { i, f in
                  if i == 0 { f.leftUpperArm = 36; f.leftForearm = 82; f.rightUpperArm = -10; f.rightForearm = -4; f.head = 8 }
                  else { f.rightUpperArm = -36; f.rightForearm = -82; f.leftUpperArm = 10; f.leftForearm = 4; f.head = -8 }
              }),
