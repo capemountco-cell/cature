@@ -70,6 +70,8 @@ struct CameraScreen: View {
             if !focusing, let point = focusPoint { focusDidSettle(at: point) }
         }
         .onChange(of: app.destination) { _, destination in if destination != nil { showDial = false } }
+        // Choosing a pose goes back to the plain camera, so the guide isn't hidden behind the dial.
+        .onChange(of: app.showPoses) { _, open in if open { showDial = false } }
     }
 
     /// Standard unless the photographer has asked for every control.
