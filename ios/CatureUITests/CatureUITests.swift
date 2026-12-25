@@ -165,7 +165,9 @@ final class CatureUITests: XCTestCase {
         let poses = app.buttons["posesButton"]
         XCTAssertTrue(poses.waitForExistence(timeout: 30))
         poses.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["poseFromPhoto"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["posePickerClose"].waitForExistence(timeout: 30))
+        // PhotosPicker doesn't pass an identifier through, so find it by what it says.
+        XCTAssertTrue(app.buttons["From a photo"].exists || app.staticTexts["From a photo"].exists)
         // Filter to seated poses, then pick the first one.
         app.buttons["poseFilter.seated"].tap()
         let pose = app.buttons["pose.chair-knees-together"]
