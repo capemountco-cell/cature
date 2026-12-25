@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     @Published var destination: AppDestination?
     /// The small More sheet over the camera.
     @Published var showMore = false
+    /// The pose picker, over the running camera.
+    @Published var showPoses = false
     /// A recipe received through a link, QR code or file, waiting for the user to accept it.
     @Published var incomingRecipe: Recipe?
     @Published var toast: String?

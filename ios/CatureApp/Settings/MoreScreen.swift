@@ -48,6 +48,30 @@ struct MoreSheet: View {
                 .frame(width: 36, height: 5)
                 .frame(maxWidth: .infinity, minHeight: 22)
                 .accessibilityHidden(true)
+            Button {
+                Haptics.tap()
+                app.showMore = false
+                app.showPoses = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "figure.stand").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.champagne)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Poses").font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.text)
+                        Text("A figure in the viewfinder to match").font(Theme.body(13)).foregroundStyle(Theme.text.opacity(0.75))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.frost))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Guides you or your friends into a pose")
+            .accessibilityIdentifier("posesButton")
+            .padding(.bottom, 10)
             LazyVGrid(columns: columns, spacing: 10) {
                 tile("Albums", hint: "Share with people you choose", id: "albumsButton", to: .albums)
                 tile("Rolls", hint: "Shoot a set with one film", id: "rollsButton", to: .rolls)

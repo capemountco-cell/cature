@@ -32,6 +32,10 @@ struct CameraScreen: View {
                     .padding(.bottom, bandHeight - 6)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
+            if !showDial {
+                PosingHUD(coach: camera.poses, topInset: backend.activeSharing != nil ? 52 : 8, bottomInset: bandHeight + 12,
+                          onChoose: { app.showPoses = true })
+            }
             CaptureBand(height: bandHeight, busy: engine.isCapturing, counting: camera.countdown != nil, dialOpen: showDial,
                         caption: camera.roll.map { "\($0.name) · \($0.state.counter)" }, leftHanded: settings.leftHanded,
                         onCapture: { camera.shutterPressed() },
@@ -52,6 +56,12 @@ struct CameraScreen: View {
         }
         .background(Color.black.ignoresSafeArea())
         .toast($camera.toast)
+        .sheet(isPresented: $app.showPoses) {
+            PosePickerScreen(coach: camera.poses, frontCamera: engine.activeLens?.isFront ?? false,
+                             onDone: { app.showPoses = false })
+                .presentationDetents([.large])
+                .presentationBackground(Color(hex: 0x0B0B0B))
+        }
         .sheet(isPresented: $showModes) {
             CaptureModeSheet().presentationDetents([.medium, .large]).presentationBackground(Theme.surface)
         }
@@ -132,6 +142,7 @@ struct CameraScreen: View {
                         .mask { pictureMask(in: geo.size) }
                     if settings.showGrid { GridOverlay().allowsHitTesting(false) }
                     if settings.showLevel { LevelOverlay().allowsHitTesting(false) }
+                    PoseLayer(coach: camera.poses, frameSize: camera.renderer.frameSize)
                     if let p = focusPoint { FocusReticle(focusing: engine.isFocusing || !focusSettled).position(p).allowsHitTesting(false) }
                     if case .interrupted(let reason) = engine.status { statusMessage("pause.circle", reason) }
                 case .unauthorized:

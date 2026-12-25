@@ -153,4 +153,38 @@ final class CatureUITests: XCTestCase {
         looks.tap()
         XCTAssertTrue(app.staticTexts["Silver Original"].waitForExistence(timeout: 30) || app.buttons["Films"].waitForExistence(timeout: 10))
     }
+
+    func testPosesOpenFromMoreAndPutAFigureInTheViewfinder() {
+        let app = launch()
+        let menu = app.buttons["menuButton"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30))
+        menu.tap()
+        let more = app.buttons["dial.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 30))
+        more.tap()
+        let poses = app.buttons["posesButton"]
+        XCTAssertTrue(poses.waitForExistence(timeout: 30))
+        poses.tap()
+        XCTAssertTrue(app.buttons["poseFromPhoto"].waitForExistence(timeout: 30))
+        // Filter to seated poses, then pick the first one.
+        app.buttons["poseFilter.seated"].tap()
+        let pose = app.buttons["pose.chair-knees-together"]
+        XCTAssertTrue(pose.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["pose.easy-lean"].exists, "Standing poses are filtered out")
+        pose.tap()
+        // Back on the camera, with the steps, the voice switch and Shoot when matched.
+        let step = app.buttons["poseStep"]
+        XCTAssertTrue(step.waitForExistence(timeout: 30))
+        XCTAssertTrue((step.label as String).hasPrefix("Step 1 of 3"))
+        step.tap()
+        XCTAssertTrue((step.label as String).hasPrefix("Step 2 of 3"))
+        for id in ["poseClose", "poseVoice", "poseAutoShoot", "poseName"] {
+            let b = app.buttons[id]
+            XCTAssertTrue(b.exists, id)
+            XCTAssertGreaterThanOrEqual(b.frame.height, 44, id)
+        }
+        XCTAssertTrue(app.buttons["shutterButton"].isHittable, "Capture still works while posing")
+        app.buttons["poseClose"].tap()
+        XCTAssertFalse(app.buttons["poseStep"].waitForExistence(timeout: 2))
+    }
 }

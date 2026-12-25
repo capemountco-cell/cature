@@ -160,6 +160,23 @@ supported device on iOS 17.
 - [ ] While picking, a vertical swipe still scrolls; a drag down never closes the library.
 - [ ] A plain tap still picks or unpicks one photograph; a quick scroll never picks anything.
 
+## 13c. Poses and Hope
+
+- More › Poses opens the picker over the running camera; filters, search and hearts work; Yours
+  lists favourites and poses made from photos.
+- With a pose chosen, the figure sits where a person would stand in the picture, on every lens
+  and the front camera (front: the figure is mirrored and moves the way you do).
+- Stand in the frame: the ring rises as you match; the limb that is off turns orange and the hint
+  names the right side ("Raise your left arm" means your own left).
+- Two and three people: the hint says who ("On the left: …").
+- Hope speaks the intro and step 1, then hints once each has held for about a second; she never
+  talks over herself and doesn't repeat a hint within seven seconds. Music ducks under her.
+- At 97 % the chime plays with praise; wobbling just under it doesn't chime again.
+- Shoot when matched takes one photograph after a steady match, then waits three seconds.
+- The speaker button silences Hope at once; the choice is remembered.
+- From a photo: a full-body picture gives a pose with dots on every joint; a picture with no
+  person says so; Save opens the camera with the new pose.
+
 ## 14. Silver for Mac
 
 - [ ] First open of the unzipped app needs right-click → Open; afterwards it opens normally and

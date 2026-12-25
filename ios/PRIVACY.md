@@ -20,6 +20,10 @@ it is not a legal document.
 - **Scene analysis.** Scene and face detection for look suggestions run on the device with
   Apple's Vision framework. Only a scene category and a face count are derived; faces are not
   identified, and nothing is uploaded.
+- **Poses.** While a pose guide is on, Apple Vision reads body joints from the live picture on the
+  device, a few times a second; nothing is stored or uploaded. "From a photo" reads a photograph
+  you pick, keeps only the joint positions as your pose, and never changes or sends the picture.
+  The spoken guide plays recordings bundled with the app; it makes no network request.
 - **Location.** Off by default. It is requested only if you turn on geotagging or use "share until
   sunrise" (which needs your position once to compute sunrise locally). Coordinates are stored
   with the photograph on the device.

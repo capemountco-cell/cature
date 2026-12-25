@@ -30,6 +30,8 @@ final class CameraModel: ObservableObject {
     @Published var timerSeconds = 0
     @Published var showManual = false
     @Published var toast: String?
+    /// The posing guide.
+    let poses = PoseCoach()
 
     /// Hook for shared albums: called with each saved photograph.
     var onPhotoSaved: ((PhotoRecord) -> Void)?
@@ -45,7 +47,6 @@ final class CameraModel: ObservableObject {
         if let roll { profile = roll.profile; edits = roll.edits }
 
         engine.onFrame = { [renderer] buffer in renderer.submit(buffer) }
-        engine.onShutter = { [weak self] in self?.flashShutter() }
         renderer.onHistogram = { [weak self] h in self?.histogramDidUpdate(h) }
         renderer.onAnalysisFrame = { [weak self] buffer in
             DispatchQueue.global(qos: .utility).async {
@@ -53,6 +54,15 @@ final class CameraModel: ObservableObject {
                 DispatchQueue.main.async { self?.sceneDidUpdate(result) }
             }
         }
+        renderer.onPoseFrame = { [poses] buffer in poses.track(buffer) }
+        poses.onShoot = { [weak self] in self?.shutterPressed() }
+        engine.onShutter = { [weak self] in self?.flashShutter(); self?.poses.photographTaken() }
+        poses.$pose.map { $0 != nil }.removeDuplicates()
+            .sink { [renderer] on in renderer.poseEvery = on ? 6 : 0 }
+            .store(in: &bag)
+        engine.$activeLens.map { $0?.isFront ?? false }.removeDuplicates()
+            .sink { [poses] front in poses.cameraChanged(front: front) }
+            .store(in: &bag)
         engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
         engine.$nightLevel.removeDuplicates()
             .sink { [renderer] level in renderer.update(frameBlend: NightSight.frameBlend(level: level)) }

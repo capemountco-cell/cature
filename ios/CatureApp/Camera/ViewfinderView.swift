@@ -30,6 +30,13 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
     var onHistogram: ((Histogram) -> Void)?
     /// Called on a background queue roughly every two seconds with a frame for scene classification.
     var onAnalysisFrame: ((CVPixelBuffer) -> Void)?
+    /// Frames for the posing guide's body reading; `poseEvery` 0 turns it off.
+    var onPoseFrame: ((CVPixelBuffer) -> Void)?
+    private var poseEveryValue = 0
+    var poseEvery: Int {
+        get { lock.lock(); defer { lock.unlock() }; return poseEveryValue }
+        set { lock.lock(); poseEveryValue = newValue; lock.unlock() }
+    }
     /// Pixel size of the last frame (portrait), for tap-to-focus mapping.
     private(set) var frameSize = CGSize(width: 3, height: 4)
 
@@ -43,8 +50,10 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
         pixelBuffer = buffer
         frameIndex &+= 1
         let index = frameIndex
+        let poseEvery = poseEveryValue
         lock.unlock()
         if index % 60 == 0 { onAnalysisFrame?(buffer) }
+        if poseEvery > 0 && index % poseEvery == 0 { onPoseFrame?(buffer) }
     }
 
     func update(look: ResolvedLook, aids: Aids) {
