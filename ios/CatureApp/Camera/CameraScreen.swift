@@ -305,6 +305,10 @@ struct CaptureBand: View {
     enum SlidePhase: Equatable { case began, moved(CGFloat), ended }
     private enum Mode { case undecided, slide, vertical }
 
+    /// How far a thumb may roll during a tap and still take the photograph. A slide or swipe has to
+    /// travel further than this, so a firm or slightly sliding tap anywhere on the band always captures.
+    static let tapSlop: CGFloat = 28
+
     @GestureState private var pressed = false
     @State private var mode: Mode = .undecided
     @State private var lastX: CGFloat = 0
@@ -343,7 +347,7 @@ struct CaptureBand: View {
             if let caption, !counting { Text(caption).font(Theme.mono(10)).opacity(0.7).lineLimit(1) }
         }
         .foregroundStyle(Color.black)
-        .frame(maxWidth: .infinity, minHeight: 56)
+        .frame(maxWidth: .infinity, minHeight: 64)
         .background(Capsule().fill(Color.white.opacity(blocked ? 0.55 : 1)))
         .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
         .scaleEffect(pressed ? 0.95 : 1)
@@ -389,14 +393,14 @@ struct CaptureBand: View {
     private func drag(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .updating($pressed) { value, state, _ in
-                state = abs(value.translation.height) < 16 && abs(value.translation.width) < 24
+                state = abs(value.translation.height) < Self.tapSlop && abs(value.translation.width) < Self.tapSlop
             }
             .onChanged { value in
                 let dx = value.translation.width, dy = value.translation.height
                 if mode == .undecided {
-                    if abs(dx) > 14, abs(dx) > abs(dy) * 1.2 {
+                    if abs(dx) > Self.tapSlop, abs(dx) > abs(dy) * 1.2 {
                         mode = .slide; lastX = dx; onSlide(.began)
-                    } else if abs(dy) > 14 {
+                    } else if abs(dy) > Self.tapSlop {
                         mode = .vertical
                     }
                 }
@@ -414,7 +418,7 @@ struct CaptureBand: View {
                 let dy = value.translation.height, dx = value.translation.width
                 if dy < -36, abs(dy) > abs(dx) { onDial(true) }
                 else if dy > 36, abs(dy) > abs(dx) { onDial(false) }
-                else if abs(dy) < 16, abs(dx) < 24, !blocked { onCapture() }
+                else if abs(dy) < Self.tapSlop, abs(dx) < Self.tapSlop, !blocked { onCapture() }
             }
     }
 }
