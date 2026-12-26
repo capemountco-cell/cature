@@ -353,39 +353,52 @@ struct PhotoDetailScreen: View {
         }
     }
 
-    /// One row in the thumb zone: back, Edit as the primary pill, Share, and More for everything else.
+    /// One balanced row in the thumb zone: Edit is the single call to action, centred, with
+    /// Back and Share on its left and Details and More on its right, all the same size.
     /// Saving to favourites is the heart on the photograph itself.
     private var actionBar: some View {
-        HStack(spacing: 10) {
-            Button { dismiss() } label: { Label(backLabel, systemImage: "chevron.left") }
-                .buttonStyle(ThumbPillButtonStyle(primary: false, height: 56))
-                .fixedSize(horizontal: true, vertical: false)
-            Button { showEditor = true } label: { Label("Edit", systemImage: "slider.horizontal.3") }
-                .buttonStyle(ThumbPillButtonStyle(primary: true, height: 56))
-            Button { exportSelection = PhotoSelection(photos: [photo]) } label: {
-                Image(systemName: "square.and.arrow.up").font(.system(size: 20, weight: .medium))
-                    .offset(y: -1)
-                    .frame(width: 56, height: 56)
-                    .background(Color(white: 0.17), in: Circle())
-                    .foregroundStyle(Theme.text)
+        ZStack {
+            HStack(spacing: 10) {
+                barCircle("chevron.left", label: "Back to \(backLabel)") { dismiss() }
+                barCircle("square.and.arrow.up", label: "Share") { exportSelection = PhotoSelection(photos: [photo]) }
+                Spacer(minLength: 0)
+                barCircle("info.circle", label: "Details") { showInfo = true }
+                Menu {
+                    Button { sendByMessages() } label: { Label("Send in Messages", systemImage: "message") }
+                    Button { confirmRevert = true } label: { Label("Revert to original look", systemImage: "arrow.uturn.backward") }
+                    Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+                } label: {
+                    barCircleIcon("ellipsis")
+                }
+                .accessibilityLabel("More")
+            }
+            Button { showEditor = true } label: {
+                Label("Edit", systemImage: "slider.horizontal.3")
+                    .font(Theme.body(17, weight: .semibold))
+                    .foregroundStyle(Theme.background)
+                    .frame(width: 124, height: 58)
+                    .background(Capsule().fill(Theme.text))
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Share")
-            Menu {
-                Button { showInfo = true } label: { Label("Details", systemImage: "info.circle") }
-                Button { sendByMessages() } label: { Label("Send in Messages", systemImage: "message") }
-                Button { confirmRevert = true } label: { Label("Revert to original look", systemImage: "arrow.uturn.backward") }
-                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 20, weight: .semibold))
-                    .frame(width: 56, height: 56)
-                    .background(Color(white: 0.17), in: Circle())
-                    .foregroundStyle(Theme.text)
-                    .contentShape(Circle())
-            }
-            .accessibilityLabel("More")
+            .accessibilityIdentifier("photoEdit")
         }
-        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
+    }
+
+    private func barCircleIcon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 19, weight: .medium))
+            .foregroundStyle(Theme.text)
+            .frame(width: 52, height: 52)
+            .background(Color(white: 0.17), in: Circle())
+            .contentShape(Circle())
+    }
+
+    private func barCircle(_ systemName: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { barCircleIcon(systemName) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
     }
 
     /// Places the heart inside the photograph's visible edge (not the screen's), so it never
