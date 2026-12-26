@@ -15,6 +15,7 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
 
     private let lock = NSLock()
     private var pixelBuffer: CVPixelBuffer?
+    private var frameOrientation: CGImagePropertyOrientation = .up
     private var frameIndex = 0
     private var drawnIndex = -1
     private var look = ResolvedLook(profile: ProfileLibrary.defaultProfile, edits: EditParameters())
@@ -45,9 +46,10 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
         super.init()
     }
 
-    func submit(_ buffer: CVPixelBuffer) {
+    func submit(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation = .up) {
         lock.lock()
         pixelBuffer = buffer
+        frameOrientation = orientation
         frameIndex &+= 1
         let index = frameIndex
         let poseEvery = poseEveryValue
@@ -96,13 +98,17 @@ final class ViewfinderRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         lock.lock()
-        let buffer = pixelBuffer, index = frameIndex, look = self.look, aids = self.aids, keep = blend
+        let buffer = pixelBuffer, index = frameIndex, look = self.look, aids = self.aids, keep = blend, orientation = frameOrientation
         lock.unlock()
         guard let buffer, index != drawnIndex, let drawable = view.currentDrawable, let queue = commandQueue,
               let commandBuffer = queue.makeCommandBuffer() else { return }
         drawnIndex = index
 
         var image = CIImage(cvPixelBuffer: buffer)
+        if orientation != .up {
+            image = image.oriented(orientation)
+            image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+        }
         frameSize = image.extent.size
         image = averaged(image, keep: keep)
         if aids.liveLook {

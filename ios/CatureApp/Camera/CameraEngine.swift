@@ -64,7 +64,8 @@ final class CameraEngine: NSObject, ObservableObject {
 
     let session = AVCaptureSession()
     /// Called on the video queue with every viewfinder frame.
-    var onFrame: ((CVPixelBuffer) -> Void)?
+    /// Each viewfinder frame and how to turn it upright (`.up` when the connection already did).
+    var onFrame: ((CVPixelBuffer, CGImagePropertyOrientation) -> Void)?
     /// Called on the main queue the instant the shutter fires.
     var onShutter: (() -> Void)?
 
@@ -198,7 +199,6 @@ final class CameraEngine: NSObject, ObservableObject {
         proRAWFormat = raw.first { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }
         rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
 
-        reorientAttempts = 0
         orientViewfinder(front: lens.isFront)
         let f = device.activeFormat
         let caps = CameraCapabilities(
@@ -239,7 +239,8 @@ final class CameraEngine: NSObject, ObservableObject {
     private static let portraitAngle: CGFloat = 90
     /// Set on the video queue when a sideways frame arrives; cleared once the session queue re-orients.
     private var reorientPending = false
-    private var reorientAttempts = 0
+    /// Sideways frames seen in a row, on the video queue; the session is asked again every 30.
+    private var reorientStrikes = 0
 
     private func startReadout() {
         readoutTimer?.invalidate()
@@ -641,19 +642,28 @@ extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         // The screen is portrait: a landscape frame means the connection lost its rotation
-        // (seen after switching to the front camera). Fix it rather than show it sideways.
-        // After a few tries, show the frames as they come rather than a black viewfinder.
-        if CVPixelBufferGetWidth(buffer) > CVPixelBufferGetHeight(buffer), connection.isVideoRotationAngleSupported(Self.portraitAngle),
-           reorientAttempts < 3 || reorientPending {
-            if !reorientPending {
-                reorientPending = true; reorientAttempts += 1
-                let camera = connection.inputPorts.lazy.compactMap { ($0.input as? AVCaptureDeviceInput)?.device }.first
-                let front = camera?.position == .front
-                sessionQueue.async { [weak self] in self?.orientViewfinder(front: front) }
-            }
-            return
+        // (seen after switching to the front camera). Ask the session to fix it, and meanwhile
+        // turn the frame upright ourselves so the viewfinder is never shown sideways.
+        guard CVPixelBufferGetWidth(buffer) > CVPixelBufferGetHeight(buffer) else {
+            reorientStrikes = 0
+            onFrame?(buffer, .up); return
         }
-        onFrame?(buffer)
+        let camera = connection.inputPorts.lazy.compactMap { ($0.input as? AVCaptureDeviceInput)?.device }.first
+        let front = camera?.position == .front
+        reorientStrikes += 1
+        if !reorientPending, reorientStrikes % 30 == 1, connection.isVideoRotationAngleSupported(Self.portraitAngle) {
+            reorientPending = true
+            sessionQueue.async { [weak self] in self?.orientViewfinder(front: front) }
+        }
+        onFrame?(buffer, Self.uprightOrientation(front: front, mirrored: connection.isVideoMirrored))
+    }
+
+    /// How to turn a sensor-native (landscape) frame into the portrait viewfinder: the back
+    /// camera rotates a quarter turn clockwise; the front camera is also shown mirrored, like
+    /// a mirror, whether or not the connection already flipped it.
+    static func uprightOrientation(front: Bool, mirrored: Bool) -> CGImagePropertyOrientation {
+        guard front else { return .right }
+        return mirrored ? .left : .leftMirrored
     }
 }
 

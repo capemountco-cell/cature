@@ -46,7 +46,7 @@ final class CameraModel: ObservableObject {
         roll = darkroom.activeRoll
         if let roll { profile = roll.profile; edits = roll.edits }
 
-        engine.onFrame = { [renderer] buffer in renderer.submit(buffer) }
+        engine.onFrame = { [renderer] buffer, orientation in renderer.submit(buffer, orientation: orientation) }
         renderer.onHistogram = { [weak self] h in self?.histogramDidUpdate(h) }
         renderer.onAnalysisFrame = { [weak self] buffer in
             DispatchQueue.global(qos: .utility).async {
