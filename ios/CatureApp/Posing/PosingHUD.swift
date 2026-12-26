@@ -135,7 +135,6 @@ struct PosingHUD: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Pose: \(pose.name)" + (pose.steps.count > 1 ? ", step \(coach.step + 1) of \(pose.steps.count)" : ""))
             .accessibilityHint("Choose another pose")
             .accessibilityIdentifier("poseName")
