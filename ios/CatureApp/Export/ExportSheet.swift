@@ -82,7 +82,7 @@ struct ExportSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title.uppercased()).font(Theme.body(12, weight: .semibold)).foregroundStyle(Theme.secondary)
                 .accessibilityAddTraits(.isHeader)
-            FlowChips(items: formats.map { (label($0), $0 == selected, { pick($0) }) })
+            FlowChips(items: formats.map { format in (label(format), format == selected, { pick(format) }) })
             if let note { Text(note).font(Theme.body(12)).foregroundStyle(Theme.secondary) }
         }
         .padding(.vertical, 12)
