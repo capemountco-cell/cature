@@ -539,7 +539,9 @@ private struct NeighbourImage: View {
 }
 
 /// A strip of small thumbnails under the photograph. The current one is larger, rimmed in white and
-/// kept in the middle, so a swipe visibly moves your place in the roll. Tap one to jump to it.
+/// always exactly on the centre line with the same gap either side; the rest are laid out from it,
+/// so the strip balances whether you are at the start, middle or end of the roll. The edges fade.
+/// Tap one to jump to it, or drag the strip to move through the roll.
 /// VoiceOver reads it as one adjustable control: swipe up or down to move between photographs.
 struct Filmstrip: View {
     let photos: [PhotoRecord]
@@ -547,42 +549,68 @@ struct Filmstrip: View {
     let onPick: (PhotoRecord) -> Void
     let onStep: (Int) -> Void
 
+    private let cellW: CGFloat = 34, cellH: CGFloat = 48
+    private let currentW: CGFloat = 44, currentH: CGFloat = 60
+    private let gap: CGFloat = 6
+    /// Extra room either side of the current one, so it stands apart evenly.
+    private let currentGap: CGFloat = 4
+    @State private var dragX: CGFloat = 0
+
     private var index: Int { photos.firstIndex { $0.id == currentID } ?? 0 }
+
+    /// Centre of photograph `i` relative to the strip's centre line.
+    private func centre(_ i: Int) -> CGFloat {
+        let d = i - index
+        if d == 0 { return 0 }
+        let step = cellW + gap
+        let first = currentW / 2 + currentGap + gap + cellW / 2
+        return (d > 0 ? 1 : -1) * (first + CGFloat(abs(d) - 1) * step)
+    }
 
     var body: some View {
         GeometryReader { geo in
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 3) {
-                        ForEach(photos) { photo in
-                            let isCurrent = photo.id == currentID
-                            Button { onPick(photo) } label: {
-                                PhotoThumbnail(photo: photo, aspect: isCurrent ? 40.0 / 56.0 : 32.0 / 46.0)
-                                    .frame(width: isCurrent ? 40 : 32, height: isCurrent ? 56 : 46)
-                                    .clipShape(RoundedRectangle(cornerRadius: isCurrent ? 6 : 4, style: .continuous))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: isCurrent ? 6 : 4, style: .continuous)
-                                            .strokeBorder(isCurrent ? Color.white : Color.white.opacity(0.14), lineWidth: isCurrent ? 2 : 1)
-                                    }
-                                    .opacity(isCurrent ? 1 : 0.7)
-                                    .padding(.horizontal, isCurrent ? 6 : 0)
-                                    .frame(height: 60)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .id(photo.id)
+            let mid = geo.size.width / 2
+            let reach = Int(geo.size.width / (cellW + gap) / 2) + 2
+            let lo = max(0, index - reach), hi = min(photos.count - 1, index + reach)
+            ZStack {
+                if lo <= hi {
+                    ForEach(photos[lo...hi]) { photo in
+                        let i = photos.firstIndex { $0.id == photo.id } ?? 0
+                        let isCurrent = i == index
+                        Button { onPick(photo) } label: {
+                            PhotoThumbnail(photo: photo, aspect: isCurrent ? currentW / currentH : cellW / cellH)
+                                .frame(width: isCurrent ? currentW : cellW, height: isCurrent ? currentH : cellH)
+                                .clipShape(RoundedRectangle(cornerRadius: isCurrent ? 7 : 5, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: isCurrent ? 7 : 5, style: .continuous)
+                                        .strokeBorder(isCurrent ? Color.white : Color.white.opacity(0.14), lineWidth: isCurrent ? 2 : 1)
+                                }
+                                .opacity(isCurrent ? 1 : 0.72)
+                                .frame(width: (isCurrent ? currentW : cellW) + gap, height: 64)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .position(x: mid + centre(i) + dragX, y: 32)
                     }
-                    .padding(.horizontal, max(0, geo.size.width / 2 - 26))
-                }
-                .onAppear { proxy.scrollTo(currentID, anchor: .center) }
-                .onChange(of: currentID) { _, id in
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { proxy.scrollTo(id, anchor: .center) }
                 }
             }
+            .frame(width: geo.size.width, height: 64)
+            .contentShape(Rectangle())
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.09),
+                                         .init(color: .black, location: 0.91), .init(color: .clear, location: 1)],
+                                 startPoint: .leading, endPoint: .trailing))
+            .gesture(DragGesture(minimumDistance: 6)
+                .onChanged { v in dragX = v.translation.width }
+                .onEnded { v in
+                    let moved = -(v.predictedEndTranslation.width) / (cellW + gap)
+                    let steps = Int(moved.rounded())
+                    let target = min(max(index + steps, 0), photos.count - 1)
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { dragX = 0 }
+                    if target != index { onPick(photos[target]) }
+                })
         }
-        .frame(height: 60)
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: currentID)
+        .frame(height: 64)
+        .animation(.spring(response: 0.32, dampingFraction: 0.88), value: currentID)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Filmstrip")
         .accessibilityValue("Photograph \(index + 1) of \(photos.count)")
