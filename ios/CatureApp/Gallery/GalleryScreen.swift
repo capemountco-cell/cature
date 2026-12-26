@@ -223,7 +223,18 @@ struct GalleryScreen: View {
     /// The grab handle in its own black band. Dragging anywhere closes the library; so does tapping this.
     private var handle: some View {
         Button(action: onClose) {
-            Capsule().fill(Color.white.opacity(selection.isEmpty ? 0.35 : 0.12)).frame(width: 40, height: 5)
+            ZStack {
+                if selection.isEmpty {
+                    Capsule().fill(Color.white.opacity(0.35)).frame(width: 40, height: 5)
+                } else {
+                    // While picking, the band shows the count, centred and clear of the buttons.
+                    Text(selection.count == 1 ? "1 selected" : "\(selection.count) selected")
+                        .font(Theme.body(17, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .contentTransition(.numericText())
+                        .accessibilityIdentifier("librarySelectedCount")
+                }
+            }
                 .frame(maxWidth: .infinity, minHeight: handleRoom)
                 .background(Color.black)
                 .contentShape(Rectangle())
@@ -231,8 +242,8 @@ struct GalleryScreen: View {
         .buttonStyle(.plain)
         // Stuck to the top while photographs are selected; clear the selection to close.
         .disabled(!selection.isEmpty)
-        .accessibilityLabel("Close library")
-        .accessibilityHint("Returns to the camera. You can also swipe down.")
+        .accessibilityLabel(selection.isEmpty ? "Close library" : "\(selection.count) selected")
+        .accessibilityHint(selection.isEmpty ? "Returns to the camera. You can also swipe down." : "")
         .accessibilityIdentifier("libraryClose")
     }
 
@@ -457,62 +468,61 @@ struct GalleryScreen: View {
     }
 
     /// The controls for whatever is picked. Only on screen while something is.
+    /// Share is the one call to action, centred; two buttons sit either side so it stays balanced.
+    /// The count lives at the top, in the handle's band.
     private var selectionBar: some View {
-        HStack(spacing: 6) {
-            barButton("xmark", label: "Clear selection") { selection.removeAll() }
-            if selection.count == 1, let id = selection.first {
-                Button { open(id) } label: {
-                    Text("Open")
-                        .font(Theme.body(16, weight: .semibold))
-                        .foregroundStyle(Color.black)
-                        .padding(.horizontal, 20)
-                        .frame(height: 48)
-                        .background(Capsule().fill(Color.white))
-                        .contentShape(Capsule())
+        ZStack {
+            HStack(spacing: 10) {
+                barButton("xmark", label: "Clear selection") { selection.removeAll() }
+                barButton("trash", label: "Delete", tint: Theme.danger) {
+                    deleteEverything = false
+                    confirmDelete = true
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("libraryOpen")
                 Spacer(minLength: 0)
-            } else {
-                Text("\(selection.count) selected")
-                    .font(Theme.body(15, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                    .padding(.leading, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if selection.count == 1, let id = selection.first {
+                    barButton("arrow.up.left.and.arrow.down.right", label: "Open") { open(id) }
+                        .accessibilityIdentifier("libraryOpen")
+                } else {
+                    barButton("checkmark.circle", label: "Select all") { selection = Set(visible.map { $0.id }) }
+                }
+                Menu {
+                    Button { selection = Set(visible.map { $0.id }) } label: { Label("Select all", systemImage: "checkmark.circle") }
+                    Button(role: .destructive) {
+                        deleteEverything = true
+                        confirmDelete = true
+                    } label: { Label("Delete all \(visible.count)", systemImage: "trash") }
+                } label: {
+                    barIcon("ellipsis", tint: Theme.text)
+                }
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("libraryMore")
             }
-            barButton("square.and.arrow.up", label: "Export") {
+            Button {
                 let items = selectedPhotos
                 if !items.isEmpty { exportSelection = PhotoSelection(photos: items) }
-            }
-            barButton("trash", label: "Delete", tint: Theme.danger) {
-                deleteEverything = false
-                confirmDelete = true
-            }
-            Menu {
-                Button { selection = Set(visible.map { $0.id }) } label: { Label("Select all", systemImage: "checkmark.circle") }
-                Button(role: .destructive) {
-                    deleteEverything = true
-                    confirmDelete = true
-                } label: { Label("Delete all \(visible.count)", systemImage: "trash") }
             } label: {
-                barIcon("ellipsis", tint: Theme.text)
+                Label("Share", systemImage: "square.and.arrow.up")
+                    .font(Theme.body(17, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 124, height: 58)
+                    .background(Capsule().fill(Theme.text))
+                    .contentShape(Capsule())
             }
-            .accessibilityLabel("More")
-            .accessibilityIdentifier("libraryMore")
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("libraryShare")
         }
-        .padding(8)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
+        .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 8)
+        .background(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.85)], startPoint: .top, endPoint: .center)
+            .allowsHitTesting(false))
         .environment(\.colorScheme, .dark)
-        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 6)
     }
 
     private func barIcon(_ systemName: String, tint: Color) -> some View {
         Image(systemName: systemName)
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(tint)
-            .frame(width: 48, height: 48)
+            .frame(width: 50, height: 50)
+            .background(.ultraThinMaterial, in: Circle())
             .background(Circle().fill(Theme.frost))
             .contentShape(Circle())
     }
