@@ -585,8 +585,51 @@ struct Filmstrip: View {
     /// Extra room either side of the current one, so it stands apart evenly.
     private let currentGap: CGFloat = 4
     @State private var dragX: CGFloat = 0
+    /// How much of the current drag has already been turned into moves between photographs.
+    @State private var consumed: CGFloat = 0
+    @State private var dragging = false
 
     private var index: Int { photos.firstIndex { $0.id == currentID } ?? 0 }
+    private var stepWidth: CGFloat { cellW + gap }
+
+    /// Follows the finger exactly; each time a neighbour reaches the centre it becomes current,
+    /// and the offset is handed over so nothing jumps.
+    private func scrub(_ translation: CGFloat) {
+        dragging = true
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) {
+            var x = translation - consumed
+            let steps = Int((-x / stepWidth).rounded())
+            let target = min(max(index + steps, 0), photos.count - 1)
+            if target != index {
+                // The new current one was centre(target) from the line; hand that offset over exactly.
+                consumed -= centre(target)
+                x = translation - consumed
+                onPick(photos[target])
+                Haptics.tap()
+            }
+            // Past either end, resist instead of sliding freely.
+            let atStart = index == 0 && x > 0, atEnd = index == photos.count - 1 && x < 0
+            dragX = (atStart || atEnd) ? x * 0.35 : x
+        }
+    }
+
+    /// Carries the flick on by its momentum, then glides the chosen photograph onto the centre line.
+    private func settle(_ translation: CGFloat, predicted: CGFloat) {
+        let flick = (predicted - translation) * 0.5
+        let steps = Int((-(dragX + flick) / stepWidth).rounded())
+        let target = min(max(index + steps, 0), photos.count - 1)
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) {
+            if target != index {
+                dragX += centre(target)
+                onPick(photos[target])
+            }
+        }
+        consumed = 0
+        dragging = false
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.9)) { dragX = 0 }
+    }
 
     /// Centre of photograph `i` relative to the strip's centre line.
     private func centre(_ i: Int) -> CGFloat {
@@ -600,7 +643,7 @@ struct Filmstrip: View {
     var body: some View {
         GeometryReader { geo in
             let mid = geo.size.width / 2
-            let reach = Int(geo.size.width / (cellW + gap) / 2) + 2
+            let reach = Int(geo.size.width / (cellW + gap) / 2) + 3 + Int(abs(dragX) / (cellW + gap))
             let lo = max(0, index - reach), hi = min(photos.count - 1, index + reach)
             ZStack {
                 if lo <= hi {
@@ -629,18 +672,12 @@ struct Filmstrip: View {
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.09),
                                          .init(color: .black, location: 0.91), .init(color: .clear, location: 1)],
                                  startPoint: .leading, endPoint: .trailing))
-            .gesture(DragGesture(minimumDistance: 6)
-                .onChanged { v in dragX = v.translation.width }
-                .onEnded { v in
-                    let moved = -(v.predictedEndTranslation.width) / (cellW + gap)
-                    let steps = Int(moved.rounded())
-                    let target = min(max(index + steps, 0), photos.count - 1)
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { dragX = 0 }
-                    if target != index { onPick(photos[target]) }
-                })
+            .highPriorityGesture(DragGesture(minimumDistance: 6)
+                .onChanged { v in scrub(v.translation.width) }
+                .onEnded { v in settle(v.translation.width, predicted: v.predictedEndTranslation.width) })
         }
         .frame(height: 64)
-        .animation(.spring(response: 0.32, dampingFraction: 0.88), value: currentID)
+        .animation(dragging ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: currentID)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Filmstrip")
         .accessibilityValue("Photograph \(index + 1) of \(photos.count)")
