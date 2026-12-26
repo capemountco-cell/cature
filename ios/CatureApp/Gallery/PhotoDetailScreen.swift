@@ -236,12 +236,12 @@ struct PhotoDetailScreen: View {
                 .overlay { if !revealing && liftY == 0 { heartLayer } }
                 .scaleEffect(1 - pull * 0.15)
             Group {
-                caption
                 if siblings.count > 1 {
                     Filmstrip(photos: siblings, currentID: current.id, onPick: { jump(to: $0) }, onStep: { move($0) })
                 }
                 actionBar
             }
+            .padding(.top, 8)
             .opacity(1 - pull)
         }
         .task(id: "\(url.path)#\(darkroom.renderTick)") { await load(url) }
@@ -351,15 +351,6 @@ struct PhotoDetailScreen: View {
         } message: {
             Text("Your edits are replaced by the original film profile and settings. The original file is never changed.")
         }
-    }
-
-    private var caption: some View {
-        HStack(spacing: 8) {
-            Text(revealing ? "Original" : photo.profileName).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.text)
-            Badge(text: photo.captureFormat.badge)
-            Spacer()
-        }
-        .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
     /// One row in the thumb zone: back, Edit as the primary pill, Share, and More for everything else.
