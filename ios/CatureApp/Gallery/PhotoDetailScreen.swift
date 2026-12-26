@@ -233,7 +233,7 @@ struct PhotoDetailScreen: View {
             pager
                 .offset(y: dismissY + liftY)
                 .overlay(alignment: .bottom) { sendHint }
-                .overlay(alignment: .bottomTrailing) { if !revealing && liftY == 0 { favouriteHeart } }
+                .overlay { if !revealing && liftY == 0 { heartLayer } }
                 .scaleEffect(1 - pull * 0.15)
             Group {
                 caption
@@ -397,6 +397,20 @@ struct PhotoDetailScreen: View {
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
     }
 
+    /// Places the heart inside the photograph's visible edge (not the screen's), so it never
+    /// hangs over the black bars of a landscape or square picture.
+    private var heartLayer: some View {
+        GeometryReader { geo in
+            let box = geo.size
+            let size = image?.size ?? box
+            let fit = min(box.width / max(size.width, 1), box.height / max(size.height, 1))
+            let w = size.width * fit, h = size.height * fit
+            let right = (box.width + w) / 2, bottom = (box.height + h) / 2
+            favouriteHeart
+                .position(x: right - 12 - 22, y: bottom - 12 - 22)
+        }
+    }
+
     /// The favourite heart, floating on the photograph's bottom-right corner.
     private var favouriteHeart: some View {
         Button {
@@ -413,7 +427,6 @@ struct PhotoDetailScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(photo.isFavorite ? "Remove from favourites" : "Add to favourites")
-        .padding(16)
     }
 
     private func load(_ url: URL) async {
