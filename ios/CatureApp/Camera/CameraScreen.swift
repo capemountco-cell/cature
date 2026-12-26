@@ -33,7 +33,7 @@ struct CameraScreen: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
             if !showDial {
-                PosingHUD(coach: camera.poses, topInset: backend.activeSharing != nil ? 52 : 8, bottomInset: bandHeight + 12,
+                PosingHUD(coach: camera.poses, frameSize: camera.renderer.frameSize, topInset: backend.activeSharing != nil ? 52 : 8, bottomInset: bandHeight + 12,
                           onChoose: { app.showPoses = true })
             }
             CaptureBand(height: bandHeight, busy: engine.isCapturing, counting: camera.countdown != nil, dialOpen: showDial,
