@@ -21,6 +21,12 @@ struct PhotoDetailScreen: View {
     private let backLabel: String
     /// How far the photograph is pulled down to close; it follows the finger and the background fades.
     @State private var dismissY: CGFloat = 0
+    /// How far the photograph is lifted by a swipe up, which sends it in Messages.
+    @State private var liftY: CGFloat = 0
+    @State private var sendingMessage = false
+    @State private var messageItems: ShareItems?
+    @State private var shareFallback: ShareItems?
+    @EnvironmentObject private var settings: AppSettings
     private var photo: PhotoRecord { current }
     @EnvironmentObject private var darkroom: Darkroom
     @Environment(\.dismiss) private var dismiss
@@ -159,6 +165,57 @@ struct PhotoDetailScreen: View {
 
     private func dismissDragChanged(_ dy: CGFloat) { dismissY = max(0, dy) }
 
+    private static let sendDistance: CGFloat = 110
+
+    private func liftEnded(_ dy: CGFloat, predicted: CGFloat) {
+        let send = dy < -Self.sendDistance || predicted < -360
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { liftY = 0 }
+        if send { sendByMessages() }
+    }
+
+    /// Shows while lifting, and while the photograph is being prepared.
+    @ViewBuilder private var sendHint: some View {
+        if liftY < -8 || sendingMessage {
+            let ready = liftY * (1 / 0.6) <= -Self.sendDistance
+            HStack(spacing: 8) {
+                if sendingMessage { ProgressView().tint(Theme.text) } else { Image(systemName: "message.fill") }
+                Text(sendingMessage ? "Preparing…" : (ready ? "Release to send in Messages" : "Swipe up to send in Messages"))
+            }
+            .font(Theme.body(14, weight: .semibold))
+            .foregroundStyle(ready || sendingMessage ? Color.black : Theme.text)
+            .padding(.horizontal, 16).frame(minHeight: 40)
+            .background(Capsule().fill(ready || sendingMessage ? Theme.champagne : Color.black.opacity(0.7)))
+            .padding(.bottom, 14)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Develops the photograph as Send is set up (HEIC at full size by default) and opens a new
+    /// message with it attached. Where Messages can't send attachments, the share sheet opens instead.
+    private func sendByMessages() {
+        guard !sendingMessage else { return }
+        Haptics.tap()
+        let job = ExportService.makeJob(for: photo, darkroom: darkroom)
+        let options = settings.export.forSending
+        let sequence = settings.exportSequence + 1
+        let store = darkroom.store
+        sendingMessage = true
+        Task { @MainActor in
+            defer { sendingMessage = false }
+            do {
+                let exported = try await ExportService.export(job, settings: options, sequence: sequence, store: store)
+                settings.exportSequence = sequence
+                let urls = exported.all
+                guard !urls.isEmpty else { return }
+                if MessageComposer.available { messageItems = ShareItems(urls: urls) } else { shareFallback = ShareItems(urls: urls) }
+            } catch {
+                Haptics.warning()
+                flash(error.localizedDescription)
+            }
+        }
+    }
+
     private func dismissDragEnded(_ dy: CGFloat, predicted: CGFloat) {
         if dy > 120 || predicted > 320 {
             dismiss()
@@ -174,7 +231,8 @@ struct PhotoDetailScreen: View {
         let pull = min(dismissY / 300, 1)
         return VStack(spacing: 0) {
             pager
-                .offset(y: dismissY)
+                .offset(y: dismissY + liftY)
+                .overlay(alignment: .bottom) { sendHint }
                 .scaleEffect(1 - pull * 0.15)
             Group {
                 caption
@@ -234,7 +292,9 @@ struct PhotoDetailScreen: View {
                           onDrag: siblings.count > 1 ? { dragChanged($0) } : nil,
                           onDragEnd: siblings.count > 1 ? { dragEnded($0, predicted: $1) } : nil,
                           onPullDown: { dismissDragChanged($0) },
-                          onPullDownEnd: { dismissDragEnded($0, predicted: $1) })
+                          onPullDownEnd: { dismissDragEnded($0, predicted: $1) },
+                          onPullUp: { liftY = max(-160, $0 * 0.6) },
+                          onPullUpEnd: { liftEnded($0, predicted: $1) })
                 .id(photo.id)
                 .transition(.opacity)
                 .holdToReveal { now in
@@ -245,6 +305,7 @@ struct PhotoDetailScreen: View {
                 .accessibilityValue(revealing ? "Showing original" : "")
                 .accessibilityAction(named: "Next photograph") { move(1) }
                 .accessibilityAction(named: "Previous photograph") { move(-1) }
+                .accessibilityAction(named: "Send in Messages") { sendByMessages() }
                 .accessibilityAction(named: pinnedOriginal ? "Show developed look" : "Show original look") { pinnedOriginal.toggle() }
                 .overlay {
                     if image == nil || darkroom.developing.contains(photo.id) {
@@ -271,6 +332,12 @@ struct PhotoDetailScreen: View {
         .sheet(item: $exportSelection) { item in
             ExportSheet(photos: item.photos)
         }
+        .sheet(item: $messageItems) { items in
+            MessageComposer(urls: items.urls) { messageItems = nil }.ignoresSafeArea()
+        }
+        .sheet(item: $shareFallback) { items in
+            ShareSheet(items: items.urls)
+        }
         .confirmationDialog("Delete this photograph?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deletePhoto() }
             Button("Cancel", role: .cancel) {}
@@ -290,13 +357,6 @@ struct PhotoDetailScreen: View {
             Text(revealing ? "Original" : photo.profileName).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.text)
             Badge(text: photo.captureFormat.badge)
             Spacer()
-            if let position, siblings.count > 1 {
-                Text("\(position + 1) of \(siblings.count)")
-                    .font(Theme.mono(11)).foregroundStyle(Theme.secondary)
-                    .accessibilityLabel("Photograph \(position + 1) of \(siblings.count)")
-            }
-            Text(photo.capturedAt.formatted(date: .abbreviated, time: .shortened))
-                .font(Theme.mono(11)).foregroundStyle(Theme.secondary)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
@@ -373,8 +433,12 @@ struct ZoomableImage: View {
     /// A downward drag at normal size: the viewer closes when it is long or quick enough.
     var onPullDown: ((CGFloat) -> Void)? = nil
     var onPullDownEnd: ((CGFloat, CGFloat) -> Void)? = nil
+    /// An upward drag at normal size: the photograph is sent in Messages when it is long or quick enough.
+    var onPullUp: ((CGFloat) -> Void)? = nil
+    var onPullUpEnd: ((CGFloat, CGFloat) -> Void)? = nil
     @State private var paging = false
     @State private var pulling = false
+    @State private var lifting = false
     @State private var scale: CGFloat = 1
     @State private var baseScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -426,11 +490,14 @@ struct ZoomableImage: View {
                 guard scale > 1.01 else {
                     // Decide once per drag whether it is a sideways page turn.
                     let dx = value.translation.width, dy = value.translation.height
-                    if !paging, !pulling {
-                        if abs(dx) > abs(dy) { paging = true } else if dy > 0, onPullDown != nil { pulling = true }
+                    if !paging, !pulling, !lifting {
+                        if abs(dx) > abs(dy) { paging = true }
+                        else if dy > 0, onPullDown != nil { pulling = true }
+                        else if dy < 0, onPullUp != nil { lifting = true }
                     }
                     if paging { onDrag?(dx) }
                     if pulling { onPullDown?(dy) }
+                    if lifting { onPullUp?(dy) }
                     return
                 }
                 let next = CGSize(width: baseOffset.width + value.translation.width, height: baseOffset.height + value.translation.height)
@@ -438,9 +505,10 @@ struct ZoomableImage: View {
             }
             .onEnded { value in
                 baseOffset = offset
-                defer { paging = false; pulling = false }
+                defer { paging = false; pulling = false; lifting = false }
                 guard scale <= 1.01 else { return }
                 if pulling { onPullDownEnd?(value.translation.height, value.predictedEndTranslation.height); return }
+                if lifting { onPullUpEnd?(value.translation.height, value.predictedEndTranslation.height); return }
                 guard paging else { return }
                 onDragEnd?(value.translation.width, value.predictedEndTranslation.width)
             }

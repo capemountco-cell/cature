@@ -577,3 +577,30 @@ final class AnalysisTests: XCTestCase {
         XCTAssertLessThan(am, 0.8)
     }
 }
+
+final class ExportDefaultsTests: XCTestCase {
+    func testDefaultsSaveThePairAndSendHEICAtFullSize() {
+        let s = ExportSettings()
+        XCTAssertEqual(s.format, .rawPlusRendered)
+        XCTAssertEqual(s.sendFormat, .heic)
+        XCTAssertEqual(s.size, .full)
+        XCTAssertEqual(s.forSending.format, .heic)
+    }
+
+    func testOlderSavedSettingsMoveToTheNewDefaultsButKeepPrivacy() throws {
+        let old = #"{"format":"jpeg","colorSpace":"sRGB","quality":0.8,"deepColor":false,"includeMetadata":false,"includeLocation":false,"namePattern":"X_{seq}"}"#
+        let s = try JSONDecoder().decode(ExportSettings.self, from: Data(old.utf8))
+        XCTAssertEqual(s.format, .rawPlusRendered)
+        XCTAssertEqual(s.sendFormat, .heic)
+        XCTAssertEqual(s.size, .full)
+        XCTAssertEqual(s.colorSpace, .sRGB)
+        XCTAssertFalse(s.includeMetadata)
+        XCTAssertEqual(s.namePattern, "X_{seq}")
+    }
+
+    func testNewSettingsRoundTrip() throws {
+        var s = ExportSettings(); s.format = .tiff; s.sendFormat = .jpeg; s.size = .longEdge(3000)
+        let back = try JSONDecoder().decode(ExportSettings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back, s)
+    }
+}

@@ -264,7 +264,11 @@ public enum ExportSize: Codable, Equatable, Sendable, Hashable {
 }
 
 public struct ExportSettings: Codable, Equatable, Sendable {
-    public var format: ExportFormat = .heic
+    /// What Save writes. RAW + HEIC by default: Photos keeps the pair as one photograph, and a
+    /// photograph with no RAW simply saves as HEIC, so nothing captured is ever lost.
+    public var format: ExportFormat = .rawPlusRendered
+    /// What Send hands to other apps: HEIC by default, one full-size file each that opens anywhere.
+    public var sendFormat: ExportFormat = .heic
     public var colorSpace: ExportColorSpace = .displayP3
     public var size: ExportSize = .full
     /// Lossy quality 0.5...1 (ignored for TIFF and RAW).
@@ -275,7 +279,37 @@ public struct ExportSettings: Codable, Equatable, Sendable {
     public var includeLocation: Bool = false
     public var namePattern: String = "CATURE_{date}_{seq}"
 
+    /// Formats Send can produce: files other apps can open, or the pair when asked for.
+    public static let sendFormats: [ExportFormat] = [.heic, .jpeg, .rawPlusRendered]
+
     public init() {}
+
+    /// The same settings with Send's format in place of Save's.
+    public var forSending: ExportSettings { var s = self; s.format = sendFormat; return s }
+
+    private enum CodingKeys: String, CodingKey {
+        case format, sendFormat, colorSpace, size, quality, deepColor, includeMetadata, includeLocation, namePattern
+    }
+
+    /// Missing fields keep their defaults. Settings saved before Send had its own format move to the
+    /// new defaults once: RAW + HEIC at full resolution to save, HEIC to send.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ExportSettings()
+        if let send = try c.decodeIfPresent(ExportFormat.self, forKey: .sendFormat) {
+            sendFormat = send
+            format = try c.decodeIfPresent(ExportFormat.self, forKey: .format) ?? d.format
+            size = try c.decodeIfPresent(ExportSize.self, forKey: .size) ?? d.size
+        } else {
+            sendFormat = d.sendFormat; format = d.format; size = .full
+        }
+        colorSpace = try c.decodeIfPresent(ExportColorSpace.self, forKey: .colorSpace) ?? d.colorSpace
+        quality = try c.decodeIfPresent(Double.self, forKey: .quality) ?? d.quality
+        deepColor = try c.decodeIfPresent(Bool.self, forKey: .deepColor) ?? d.deepColor
+        includeMetadata = try c.decodeIfPresent(Bool.self, forKey: .includeMetadata) ?? d.includeMetadata
+        includeLocation = try c.decodeIfPresent(Bool.self, forKey: .includeLocation) ?? d.includeLocation
+        namePattern = try c.decodeIfPresent(String.self, forKey: .namePattern) ?? d.namePattern
+    }
 
     public func fileName(sequence: Int, date: Date, profileName: String, timeZone: TimeZone = .current) -> String {
         let f = DateFormatter()

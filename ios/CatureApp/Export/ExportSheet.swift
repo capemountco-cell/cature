@@ -1,7 +1,7 @@
 import SwiftUI
 import CatureCore
 
-/// Export options and actions for one or more photographs.
+/// Save and Send for one or more photographs, with every other option behind Advanced.
 struct ExportSheet: View {
     let photos: [PhotoRecord]
     @EnvironmentObject private var settings: AppSettings
@@ -16,97 +16,112 @@ struct ExportSheet: View {
 
     init(photos: [PhotoRecord]) { self.photos = photos }
 
+    /// Simple by default: Save and Send with the best settings. Advanced opens everything else.
+    @AppStorage("exportAdvancedOpen") private var advanced = false
+
     var body: some View {
-        SheetScaffold(title: photos.count == 1 ? "Export" : "Export \(photos.count) photographs") {
-            ScrollView {
-                VStack(spacing: 18) {
-                    formatSection
-                    if settings.export.format.includesRendered { renderSection }
-                    metadataSection
-                    statusSection
+        VStack(alignment: .leading, spacing: 18) {
+            header
+            if advanced {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        chipRow("Save as", ExportFormat.allCases, selected: settings.export.format,
+                                note: settings.export.format == .rawPlusRendered ? "Kept as one photo in Photos. Photographs without RAW save as HEIC." : nil) {
+                            settings.export.format = $0
+                        }
+                        chipRow("Send as", ExportSettings.sendFormats, selected: settings.export.sendFormat, note: nil) {
+                            settings.export.sendFormat = $0
+                        }
+                        developedRows
+                        privacyRows
+                    }
                 }
-                .padding(16)
+                .scrollIndicators(.hidden)
             }
-            .safeAreaInset(edge: .bottom) { actions }
+            statusSection
+            actions
         }
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 12)
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .background(Theme.background.ignoresSafeArea())
+        .presentationDetents(advanced ? [.large] : [.height(simpleHeight)])
+        .presentationDragIndicator(.visible)
+        .animation(.spring(response: 0.32, dampingFraction: 0.88), value: advanced)
         .interactiveDismissDisabled(isWorking)
         .sheet(item: $share) { items in
             ShareSheet(items: items.urls)
         }
     }
 
-    // MARK: Sections
+    private var simpleHeight: CGFloat { (message != nil || isWorking) ? 360 : 320 }
 
-    private var formatSection: some View {
-        VStack(spacing: 10) {
-            SectionHeader(title: "Format")
-            Card {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(ExportFormat.allCases, id: \.self) { format in
-                        optionRow(title: format.title, selected: settings.export.format == format) {
-                            settings.export.format = format
-                        }
-                    }
-                    if settings.export.format.includesOriginal {
-                        Text("Original files are copied exactly as captured, including any metadata they already contain.")
-                            .font(Theme.body(12)).foregroundStyle(Theme.secondary).padding(.top, 4)
-                    }
-                }
-            }
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Text(photos.count == 1 ? "1 photograph" : "\(photos.count) photographs")
+                .font(Theme.body(20, weight: .semibold)).foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Text(summary).font(Theme.body(14)).foregroundStyle(Theme.secondary).lineLimit(1)
         }
     }
 
-    private var renderSection: some View {
-        VStack(spacing: 10) {
-            SectionHeader(title: "Developed image")
-            Card {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Size").font(Theme.body(13)).foregroundStyle(Theme.secondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(ExportSize.presets, id: \.self) { size in
-                                Chip(title: size.title, selected: settings.export.size == size) { settings.export.size = size }
-                            }
-                        }
-                    }
-                    if let estimate = estimatedDimensions {
-                        Text(estimate).font(Theme.mono(12)).foregroundStyle(Theme.secondary)
-                    }
-                    Divider().overlay(Theme.divider)
-                    Text("Colour space").font(Theme.body(13)).foregroundStyle(Theme.secondary)
-                    HStack(spacing: 8) {
-                        ForEach(ExportColorSpace.allCases, id: \.self) { space in
-                            Chip(title: space.title, selected: settings.export.colorSpace == space) { settings.export.colorSpace = space }
-                        }
-                    }
-                    if settings.export.format == .tiff {
-                        Toggle("16-bit TIFF", isOn: $settings.export.deepColor)
-                            .font(Theme.body(14)).foregroundStyle(Theme.text).tint(Theme.amber)
-                            .frame(minHeight: Theme.minTouch)
-                    } else {
-                        ParameterSlider(title: "Quality", value: $settings.export.quality, range: 0.5...1, defaultValue: 0.92,
-                                        format: { String(format: "%.0f%%", $0 * 100) })
-                    }
-                }
-            }
-        }
+    private var summary: String {
+        advanced ? "Advanced" : "\(settings.export.size.title) · \(settings.export.colorSpace.title)"
     }
 
-    private var metadataSection: some View {
-        VStack(spacing: 10) {
-            SectionHeader(title: "Privacy")
-            Card {
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle("Include camera details", isOn: $settings.export.includeMetadata)
-                        .frame(minHeight: Theme.minTouch)
-                    Toggle("Include location", isOn: $settings.export.includeLocation)
-                        .frame(minHeight: Theme.minTouch)
-                        .disabled(!settings.export.includeMetadata)
-                    Text(locationNote).font(Theme.body(12)).foregroundStyle(Theme.secondary)
-                }
-                .font(Theme.body(14)).foregroundStyle(Theme.text).tint(Theme.amber)
+    private func label(_ format: ExportFormat) -> String {
+        format == .originalRAW ? "RAW only" : format.title
+    }
+
+    // MARK: Advanced
+
+    private func chipRow(_ title: String, _ formats: [ExportFormat], selected: ExportFormat, note: String?,
+                         pick: @escaping (ExportFormat) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased()).font(Theme.body(12, weight: .semibold)).foregroundStyle(Theme.secondary)
+                .accessibilityAddTraits(.isHeader)
+            FlowChips(items: formats.map { (label($0), $0 == selected, { pick($0) }) })
+            if let note { Text(note).font(Theme.body(12)).foregroundStyle(Theme.secondary) }
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) { Divider().overlay(Theme.divider) }
+    }
+
+    @ViewBuilder private var developedRows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("SIZE").font(Theme.body(12, weight: .semibold)).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
+            FlowChips(items: ExportSize.presets.map { size in (size.title, settings.export.size == size, { settings.export.size = size }) })
+            if let estimate = estimatedDimensions { Text(estimate).font(Theme.mono(12)).foregroundStyle(Theme.secondary) }
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) { Divider().overlay(Theme.divider) }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("COLOUR").font(Theme.body(12, weight: .semibold)).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
+            FlowChips(items: ExportColorSpace.allCases.map { space in (space.title, settings.export.colorSpace == space, { settings.export.colorSpace = space }) })
+            if settings.export.format == .tiff {
+                Toggle("16-bit TIFF", isOn: $settings.export.deepColor)
+                    .font(Theme.body(15)).foregroundStyle(Theme.text).tint(Theme.amber).frame(minHeight: Theme.minTouch)
+            } else {
+                ParameterSlider(title: "Quality", value: $settings.export.quality, range: 0.5...1, defaultValue: 0.92,
+                                format: { String(format: "%.0f%%", $0 * 100) })
             }
         }
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) { Divider().overlay(Theme.divider) }
+    }
+
+    private var privacyRows: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Toggle("Camera details", isOn: $settings.export.includeMetadata).frame(minHeight: Theme.minTouch)
+            Toggle("Location", isOn: $settings.export.includeLocation).frame(minHeight: Theme.minTouch)
+                .disabled(!settings.export.includeMetadata)
+            Text(locationNote).font(Theme.body(12)).foregroundStyle(Theme.secondary)
+        }
+        .font(Theme.body(15)).foregroundStyle(Theme.text).tint(Theme.amber)
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) { Divider().overlay(Theme.divider) }
     }
 
     @ViewBuilder private var statusSection: some View {
@@ -126,35 +141,70 @@ struct ExportSheet: View {
         }
     }
 
-    private var actions: some View {
-        VStack(spacing: 10) {
-            Button { run(saveToPhotos: true) } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
-                .buttonStyle(ThumbPillButtonStyle(primary: true))
-            HStack(spacing: 10) {
-                Button { dismiss() } label: { Text("Close") }
+    // MARK: Actions
+
+    @ViewBuilder private var actions: some View {
+        if advanced {
+            HStack(spacing: 12) {
+                Button { run(saveToPhotos: true) } label: { Label("Save", systemImage: "square.and.arrow.down") }
+                    .buttonStyle(ThumbPillButtonStyle(primary: true))
+                    .accessibilityIdentifier("exportSave")
+                Button { run(saveToPhotos: false) } label: { Label("Send", systemImage: "square.and.arrow.up") }
                     .buttonStyle(ThumbPillButtonStyle(primary: false))
-                Button { run(saveToPhotos: false) } label: { Label("Share", systemImage: "square.and.arrow.up") }
-                    .buttonStyle(ThumbPillButtonStyle(primary: false))
+                    .accessibilityIdentifier("exportSend")
+                Button { Haptics.tap(); advanced = false } label: {
+                    Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                        .frame(width: 56, height: 56).background(Circle().fill(Theme.raised)).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to simple options")
+                .accessibilityIdentifier("exportSimple")
+            }
+            .disabled(isWorking || photos.isEmpty)
+        } else {
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    tile("Save to Photos", detail: label(settings.export.format), icon: "square.and.arrow.down", primary: true, id: "exportSave") {
+                        run(saveToPhotos: true)
+                    }
+                    tile("Send", detail: "\(label(settings.export.sendFormat)) · " + (settings.export.size == .full ? "full size" : settings.export.size.title),
+                         icon: "square.and.arrow.up", primary: false, id: "exportSend") {
+                        run(saveToPhotos: false)
+                    }
+                }
+                .disabled(isWorking || photos.isEmpty)
+                HStack(spacing: 12) {
+                    Button { dismiss() } label: { Text("Close") }
+                        .buttonStyle(ThumbPillButtonStyle(primary: false))
+                        .accessibilityIdentifier("exportClose")
+                    Button { Haptics.tap(); advanced = true } label: { Label("Advanced", systemImage: "slider.horizontal.3") }
+                        .buttonStyle(ThumbPillButtonStyle(primary: false))
+                        .accessibilityIdentifier("exportAdvanced")
+                }
             }
         }
-        .disabled(isWorking || photos.isEmpty)
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
-        .background(Theme.background)
     }
 
-    private func optionRow(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: { Haptics.tick(); action() }) {
-            HStack {
-                Text(title).font(Theme.body(15)).foregroundStyle(Theme.text)
-                Spacer()
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? Theme.amber : Theme.secondary)
+    private func tile(_ title: String, detail: String, icon: String, primary: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                Image(systemName: icon).font(.system(size: 22, weight: .semibold))
+                Spacer(minLength: 8)
+                Text(title).font(Theme.body(18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(detail).font(Theme.body(13)).opacity(0.66).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .frame(minHeight: Theme.minTouch)
-            .contentShape(Rectangle())
+            .foregroundStyle(primary ? Color.black : Theme.text)
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(primary ? Theme.text : Theme.raised))
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(detail)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(id)
     }
 
     private var locationNote: String {
@@ -190,7 +240,8 @@ struct ExportSheet: View {
             for (i, job) in jobs.enumerated() {
                 progress = i
                 do {
-                    exported.append(try await ExportService.export(job, settings: options, sequence: firstSequence + i, store: store))
+                    exported.append(try await ExportService.export(job, settings: saveToPhotos ? options : options.forSending,
+                                                                   sequence: firstSequence + i, store: store))
                 } catch {
                     failure = error.localizedDescription
                     break
@@ -221,5 +272,44 @@ struct ExportSheet: View {
         message = text
         messageIsError = error
         if error { Haptics.warning() }
+    }
+}
+
+/// Chips that wrap onto as many lines as they need.
+struct FlowChips: View {
+    let items: [(String, Bool, () -> Void)]
+
+    var body: some View {
+        WrapLayout(spacing: 8) {
+            ForEach(items.indices, id: \.self) { i in
+                Chip(title: items[i].0, selected: items[i].1, action: items[i].2)
+            }
+        }
+    }
+}
+
+/// Lays children left to right, starting a new line when one would overflow.
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > width { y += line + spacing; x = 0; line = 0 }
+            x += s.width + spacing; line = max(line, s.height); widest = max(widest, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + line)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + s.width > bounds.maxX { y += line + spacing; x = bounds.minX; line = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing; line = max(line, s.height)
+        }
     }
 }
