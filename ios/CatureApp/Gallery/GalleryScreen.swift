@@ -97,7 +97,8 @@ struct GalleryScreen: View {
                                           style: .continuous))
         .offset(y: pull)
         .simultaneousGesture(swipeToClose)
-        .accessibilityAction(.escape) { onClose() }
+        // Escape leaves selecting first; only then does it close the library.
+        .accessibilityAction(.escape) { if selection.isEmpty { onClose() } else { selection.removeAll() } }
         // What is picked belongs to the photographs on show.
         .onChange(of: filter) { _, _ in selection.removeAll() }
         .toast($toast)
@@ -222,12 +223,14 @@ struct GalleryScreen: View {
     /// The grab handle in its own black band. Dragging anywhere closes the library; so does tapping this.
     private var handle: some View {
         Button(action: onClose) {
-            Capsule().fill(Color.white.opacity(0.35)).frame(width: 40, height: 5)
+            Capsule().fill(Color.white.opacity(selection.isEmpty ? 0.35 : 0.12)).frame(width: 40, height: 5)
                 .frame(maxWidth: .infinity, minHeight: handleRoom)
                 .background(Color.black)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Stuck to the top while photographs are selected; clear the selection to close.
+        .disabled(!selection.isEmpty)
         .accessibilityLabel("Close library")
         .accessibilityHint("Returns to the camera. You can also swipe down.")
         .accessibilityIdentifier("libraryClose")
@@ -246,7 +249,8 @@ struct GalleryScreen: View {
             .onChanged { value in
                 let dy = value.translation.height, dx = value.translation.width
                 // Dragging across photographs to pick them never pulls the library closed.
-                if painting { pulling = false; pull = 0; return }
+                // While photographs are selected the library stays put: no pulling it closed mid-edit.
+                if painting || !selection.isEmpty { pulling = false; pull = 0; return }
                 if pulling == nil { pulling = atTop && dy > 0 && dy > abs(dx) }
                 guard pulling == true else { return }
                 let overscroll = max(0, (scrollTop ?? 0) - (scrollRest ?? 0))
