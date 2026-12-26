@@ -233,6 +233,7 @@ struct PhotoDetailScreen: View {
             pager
                 .offset(y: dismissY + liftY)
                 .overlay(alignment: .bottom) { sendHint }
+                .overlay(alignment: .bottomTrailing) { if !revealing && liftY == 0 { favouriteHeart } }
                 .scaleEffect(1 - pull * 0.15)
             Group {
                 caption
@@ -361,42 +362,58 @@ struct PhotoDetailScreen: View {
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
-    /// Everything is in the thumb zone: secondary actions in a row, Edit as the large primary pill.
+    /// One row in the thumb zone: back, Edit as the primary pill, Share, and More for everything else.
+    /// Saving to favourites is the heart on the photograph itself.
     private var actionBar: some View {
-        VStack(spacing: 10) {
-            HStack {
-                IconButton(systemName: photo.isFavorite ? "heart.fill" : "heart",
-                           label: photo.isFavorite ? "Remove from favourites" : "Add to favourites",
-                           active: photo.isFavorite, size: 22) { darkroom.toggleFavorite(photo) }
-                Spacer()
-                IconButton(systemName: "square.and.arrow.up", label: "Export or share", size: 22) {
-                    exportSelection = PhotoSelection(photos: [photo])
-                }
-                Spacer()
-                IconButton(systemName: "info.circle", label: "Details", size: 22) { showInfo = true }
-                Spacer()
-                Menu {
-                    Button { confirmRevert = true } label: { Label("Revert to original look", systemImage: "arrow.uturn.backward") }
-                    Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: Theme.minTouch, height: Theme.minTouch)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("More")
+        HStack(spacing: 10) {
+            Button { dismiss() } label: { Label(backLabel, systemImage: "chevron.left") }
+                .buttonStyle(ThumbPillButtonStyle(primary: false, height: 56))
+                .fixedSize(horizontal: true, vertical: false)
+            Button { showEditor = true } label: { Label("Edit", systemImage: "slider.horizontal.3") }
+                .buttonStyle(ThumbPillButtonStyle(primary: true, height: 56))
+            Button { exportSelection = PhotoSelection(photos: [photo]) } label: {
+                Image(systemName: "square.and.arrow.up").font(.system(size: 20, weight: .medium))
+                    .offset(y: -1)
+                    .frame(width: 56, height: 56)
+                    .background(Color(white: 0.17), in: Circle())
+                    .foregroundStyle(Theme.text)
             }
-            .padding(.horizontal, 12)
-            HStack(spacing: 10) {
-                Button { dismiss() } label: { Label(backLabel, systemImage: "chevron.left") }
-                    .buttonStyle(ThumbPillButtonStyle(primary: false))
-                    .frame(maxWidth: 140)
-                Button { showEditor = true } label: { Label("Edit", systemImage: "slider.horizontal.3") }
-                    .buttonStyle(ThumbPillButtonStyle(primary: true))
+            .buttonStyle(.plain)
+            .accessibilityLabel("Share")
+            Menu {
+                Button { showInfo = true } label: { Label("Details", systemImage: "info.circle") }
+                Button { sendByMessages() } label: { Label("Send in Messages", systemImage: "message") }
+                Button { confirmRevert = true } label: { Label("Revert to original look", systemImage: "arrow.uturn.backward") }
+                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 20, weight: .semibold))
+                    .frame(width: 56, height: 56)
+                    .background(Color(white: 0.17), in: Circle())
+                    .foregroundStyle(Theme.text)
+                    .contentShape(Circle())
             }
+            .accessibilityLabel("More")
         }
-        .padding(.horizontal, 16).padding(.bottom, 8)
+        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+    }
+
+    /// The favourite heart, floating on the photograph's bottom-right corner.
+    private var favouriteHeart: some View {
+        Button {
+            Haptics.tap()
+            darkroom.toggleFavorite(photo)
+        } label: {
+            Image(systemName: photo.isFavorite ? "heart.fill" : "heart")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .symbolEffect(.bounce, value: photo.isFavorite)
+                .frame(width: 44, height: 44)
+                .background(Color(red: 0.086, green: 0.086, blue: 0.094).opacity(0.55), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(photo.isFavorite ? "Remove from favourites" : "Add to favourites")
+        .padding(16)
     }
 
     private func load(_ url: URL) async {
