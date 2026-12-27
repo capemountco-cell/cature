@@ -368,7 +368,7 @@ struct CaptureBand: View {
         .padding(.bottom, 14)
     }
 
-    private var pill: some View {
+    @ViewBuilder private var pillLabel: some View {
         ZStack {
             if recording {
                 HStack(spacing: 10) {
@@ -387,20 +387,45 @@ struct CaptureBand: View {
                 .foregroundStyle(Color.black)
             }
         }
+    }
+
+    private var pillFill: Color {
+        recording ? Self.recordRed : Color.white.opacity(blocked ? 0.55 : 1)
+    }
+
+    private var pillShape: some View {
+        pillLabel
         .frame(maxWidth: .infinity, minHeight: 64)
-        .background(Capsule().fill(recording ? Self.recordRed : Color.white.opacity(blocked ? 0.55 : 1)))
+        .background(Capsule().fill(pillFill))
         .overlay(Capsule().strokeBorder(Self.recordRed.opacity(recording ? 0.35 : 0), lineWidth: 4).padding(-4))
         .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: recording)
+    }
+
+    private var pillAccessibilityLabel: String {
+        if recording { return "Stop recording" }
+        return counting ? "Cancel timer" : "Take photograph"
+    }
+
+    private func pillActivated() {
+        if recording { onHoldEnded() } else if !blocked { onCapture() }
+    }
+
+    private func recordFromAccessibility() {
+        if !recording { onHoldBegan() }
+    }
+
+    private var pill: some View {
+        pillShape
         .scaleEffect(pressed ? 0.95 : 1)
         .offset(x: lean)
         .animation(.spring(response: 0.28, dampingFraction: 0.6), value: pressed)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(recording ? "Stop recording" : counting ? "Cancel timer" : "Take photograph")
+        .accessibilityLabel(pillAccessibilityLabel)
         .accessibilityHint("Touch and hold to record a video. Slide sideways to change exposure.")
-        .accessibilityAction { if recording { onHoldEnded() } else if !blocked { onCapture() } }
-        .accessibilityAction(named: "Record video") { if !recording { onHoldBegan() } }
+        .accessibilityAction { pillActivated() }
+        .accessibilityAction(named: "Record video") { recordFromAccessibility() }
         .accessibilityAction(named: "Show dial") { onDial(true) }
         .accessibilityAction(named: "Brighter") { onSlide(.began); onSlide(.moved(25)); onSlide(.ended) }
         .accessibilityAction(named: "Darker") { onSlide(.began); onSlide(.moved(-25)); onSlide(.ended) }
