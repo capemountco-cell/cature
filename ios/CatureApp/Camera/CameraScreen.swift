@@ -40,7 +40,9 @@ struct CameraScreen: View {
                         caption: camera.roll.map { "\($0.name) · \($0.state.counter)" }, leftHanded: settings.leftHanded,
                         onCapture: { camera.shutterPressed() },
                         onLibrary: { app.destination = .gallery },
-                        onDial: { setDial($0) }, onSlide: { slide($0) })
+                        onDial: { setDial($0) }, onSlide: { slide($0) },
+                        recording: engine.isRecording, recordingStartedAt: engine.recordingStartedAt,
+                        onHoldBegan: { camera.holdBegan() }, onHoldEnded: { camera.holdEnded() })
             if showDial {
                 // While the dial is open, a touch anywhere else only closes it: the shutter and
                 // the library underneath can't be pressed by accident while reaching for a slice.
@@ -300,7 +302,8 @@ struct CameraScreen: View {
 
 /// The capture control. It looks like a slim white pill, but the whole band across the bottom of
 /// the screen takes the photograph, so a thumb that lands near the pill still captures.
-/// Swiping up from the band opens the dial; swiping down puts it away.
+/// Swiping up from the band opens the dial; swiping down puts it away. Holding it records a
+/// video, as the built-in camera does: Capture turns into a red record button until let go.
 struct CaptureBand: View {
     let height: CGFloat
     let busy: Bool
@@ -314,6 +317,14 @@ struct CaptureBand: View {
     var onDial: (Bool) -> Void = { _ in }
     /// Sideways slide on the band: when it begins, each distance moved (in points), and when it ends.
     var onSlide: (SlidePhase) -> Void = { _ in }
+    /// True while a video records; `recordingStartedAt` drives the running time.
+    var recording = false
+    var recordingStartedAt: Date?
+    var onHoldBegan: () -> Void = {}
+    var onHoldEnded: () -> Void = {}
+
+    /// How long a still press takes to become a video.
+    static let holdDelay: Duration = .milliseconds(450)
 
     enum SlidePhase: Equatable { case began, moved(CGFloat), ended }
     private enum Mode { case undecided, slide, vertical }
@@ -326,6 +337,9 @@ struct CaptureBand: View {
     @State private var mode: Mode = .undecided
     @State private var lastX: CGFloat = 0
     @State private var lean: CGFloat = 0
+    @State private var holdTimer: Task<Void, Never>?
+    /// The current press turned into a video, so letting go stops it rather than taking a photograph.
+    @State private var holding = false
 
     private var blocked: Bool { busy && !counting }
 
@@ -355,26 +369,49 @@ struct CaptureBand: View {
     }
 
     private var pill: some View {
-        VStack(spacing: 1) {
-            Text(counting ? "Cancel timer" : "Capture").font(.system(size: 17, weight: .semibold))
-            if let caption, !counting { Text(caption).font(Theme.mono(10)).opacity(0.7).lineLimit(1) }
+        ZStack {
+            if recording {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 3).fill(Color.white).frame(width: 13, height: 13)
+                    TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                        Text(Self.elapsed(since: recordingStartedAt, now: context.date))
+                            .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                    }
+                }
+                .foregroundStyle(Color.white)
+            } else {
+                VStack(spacing: 1) {
+                    Text(counting ? "Cancel timer" : "Capture").font(.system(size: 17, weight: .semibold))
+                    if let caption, !counting { Text(caption).font(Theme.mono(10)).opacity(0.7).lineLimit(1) }
+                }
+                .foregroundStyle(Color.black)
+            }
         }
-        .foregroundStyle(Color.black)
         .frame(maxWidth: .infinity, minHeight: 64)
-        .background(Capsule().fill(Color.white.opacity(blocked ? 0.55 : 1)))
+        .background(Capsule().fill(recording ? Self.recordRed : Color.white.opacity(blocked ? 0.55 : 1)))
+        .overlay(Capsule().strokeBorder(Self.recordRed.opacity(recording ? 0.35 : 0), lineWidth: 4).padding(-4))
         .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: recording)
         .scaleEffect(pressed ? 0.95 : 1)
         .offset(x: lean)
         .animation(.spring(response: 0.28, dampingFraction: 0.6), value: pressed)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(counting ? "Cancel timer" : "Take photograph")
-        .accessibilityHint("Slide sideways to change exposure.")
-        .accessibilityAction { if !blocked { onCapture() } }
+        .accessibilityLabel(recording ? "Stop recording" : counting ? "Cancel timer" : "Take photograph")
+        .accessibilityHint("Touch and hold to record a video. Slide sideways to change exposure.")
+        .accessibilityAction { if recording { onHoldEnded() } else if !blocked { onCapture() } }
+        .accessibilityAction(named: "Record video") { if !recording { onHoldBegan() } }
         .accessibilityAction(named: "Show dial") { onDial(true) }
         .accessibilityAction(named: "Brighter") { onSlide(.began); onSlide(.moved(25)); onSlide(.ended) }
         .accessibilityAction(named: "Darker") { onSlide(.began); onSlide(.moved(-25)); onSlide(.ended) }
         .accessibilityIdentifier("shutterButton")
+    }
+
+    private static let recordRed = Color(red: 0.898, green: 0.216, blue: 0.173)
+
+    static func elapsed(since start: Date?, now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(start ?? now)))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     private var libraryButton: some View {
@@ -410,6 +447,17 @@ struct CaptureBand: View {
             }
             .onChanged { value in
                 let dx = value.translation.width, dy = value.translation.height
+                if holding { return }
+                // A press that stays put for a moment becomes a video.
+                if holdTimer == nil, mode == .undecided, !blocked, !dialOpen {
+                    holdTimer = Task { @MainActor in
+                        try? await Task.sleep(for: Self.holdDelay)
+                        guard !Task.isCancelled, mode == .undecided else { return }
+                        holding = true
+                        onHoldBegan()
+                    }
+                }
+                if abs(dx) > Self.tapSlop || abs(dy) > Self.tapSlop { holdTimer?.cancel() }
                 if mode == .undecided {
                     if abs(dx) > Self.tapSlop, abs(dx) > abs(dy) * 1.2 {
                         mode = .slide; lastX = dx; onSlide(.began)
@@ -424,6 +472,8 @@ struct CaptureBand: View {
                 }
             }
             .onEnded { value in
+                holdTimer?.cancel(); holdTimer = nil
+                if holding { holding = false; onHoldEnded(); return }
                 let finished = mode
                 mode = .undecided
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { lean = 0 }

@@ -47,7 +47,7 @@ struct GalleryScreen: View {
     /// 3 pt black gaps, soft corners. No grey anywhere.
     private let columnCount = 3
     private let gap: CGFloat = 3
-    private let tileCorner: CGFloat = 8
+    private let tileCorner: CGFloat = 4
     /// A black band at the top, so the grab handle has room and never sits on a photograph.
     /// Tall enough to be a 44 pt target: tapping the handle also closes the library.
     private let handleRoom: CGFloat = 44
@@ -448,21 +448,25 @@ struct GalleryScreen: View {
 
     private func cellImage(_ photo: PhotoRecord, selected: Bool) -> some View {
         PhotoThumbnail(photo: photo, aspect: CGFloat(Masonry.aspect(width: photo.width, height: photo.height)))
-            .overlay(alignment: .topTrailing) {
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.black, Color.white)
-                        .shadow(color: .black.opacity(0.5), radius: 2)
-                        .padding(6)
-                }
-            }
             .clipShape(RoundedRectangle(cornerRadius: tileCorner, style: .continuous))
-            // No outline: black gaps separate photographs. A white ring inside the edge marks a pick.
+            // No outline: black gaps separate photographs. A pick is dimmed slightly and gets a white
+            // ring with a dark edge inside it, so it shows on bright photographs too.
             .overlay {
                 if selected {
-                    RoundedRectangle(cornerRadius: tileCorner, style: .continuous).strokeBorder(Color.white, lineWidth: 3)
+                    ZStack(alignment: .topTrailing) {
+                        Color.black.opacity(0.18)
+                        RoundedRectangle(cornerRadius: tileCorner, style: .continuous).strokeBorder(Color.black.opacity(0.55), lineWidth: 5)
+                        RoundedRectangle(cornerRadius: tileCorner, style: .continuous).strokeBorder(Color.white, lineWidth: 3)
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 22))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Color.black, Color.white)
+                            .shadow(color: .black.opacity(0.5), radius: 2)
+                            .padding(8)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: tileCorner, style: .continuous))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
             }
     }

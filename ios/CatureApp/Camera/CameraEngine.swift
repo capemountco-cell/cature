@@ -3,6 +3,7 @@ import CoreImage
 import CoreLocation
 import UIKit
 import CatureCore
+import Photos
 
 /// Live exposure values shown in the viewfinder.
 struct ExposureReadout: Equatable {
@@ -48,6 +49,12 @@ final class CameraEngine: NSObject, ObservableObject {
     @Published private(set) var activeLens: CameraLens?
     @Published private(set) var capabilities = CameraCapabilities()
     @Published private(set) var isCapturing = false
+    /// True from the moment a held Capture starts a video until the file is finished.
+    @Published private(set) var isRecording = false
+    /// When the current video started, for the running time on the record button.
+    @Published private(set) var recordingStartedAt: Date?
+    /// Called on the main queue when a video has been saved (true) or couldn't be (false, with why).
+    var onVideoFinished: ((Bool, String?) -> Void)?
     @Published private(set) var readout = ExposureReadout()
     @Published private(set) var isManualExposure = false
     @Published private(set) var isManualFocus = false
@@ -73,6 +80,11 @@ final class CameraEngine: NSObject, ObservableObject {
     private let videoQueue = DispatchQueue(label: "com.cature.camera.video", qos: .userInteractive)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
+    /// Attached only while a video records, so photographs keep every capability the rest of the time.
+    private let movieOutput = AVCaptureMovieFileOutput()
+    private var audioInput: AVCaptureDeviceInput?
+    /// Set if Capture is let go before recording has actually begun.
+    private var stopRequested = false
     private var device: AVCaptureDevice?
     private var input: AVCaptureDeviceInput?
     private var devices: [String: AVCaptureDevice] = [:]
@@ -635,6 +647,121 @@ final class CameraEngine: NSObject, ObservableObject {
     private var qualityPrioritization: AVCapturePhotoOutput.QualityPrioritization {
         photoOutput.maxPhotoQualityPrioritization.rawValue >= AVCapturePhotoOutput.QualityPrioritization.quality.rawValue
             ? .quality : photoOutput.maxPhotoQualityPrioritization
+    }
+}
+
+// MARK: Video
+
+extension CameraEngine: AVCaptureFileOutputRecordingDelegate {
+    /// Starts a video: called when Capture is held. Sound is recorded when the microphone is
+    /// allowed; without it the video is silent rather than not recorded at all.
+    func startRecording() {
+        guard configured, !isRecording else { return }
+        isRecording = true
+        sessionQueue.async { [weak self] in self?.stopRequested = false }
+        let begin = { [weak self] (withSound: Bool) in self?.sessionQueue.async { self?.beginRecording(withSound: withSound) } }
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: begin(true)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { ok in begin(ok) }
+        default: begin(false)
+        }
+    }
+
+    /// Ends the video: called when Capture is let go.
+    func stopRecording() {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if self.movieOutput.isRecording { self.movieOutput.stopRecording() } else { self.stopRequested = true }
+        }
+    }
+
+    /// Session queue.
+    private func beginRecording(withSound: Bool) {
+        guard let device, !stopRequested else { return finishWithoutVideo(nil) }
+        session.beginConfiguration()
+        if withSound, audioInput == nil, let mic = AVCaptureDevice.default(for: .audio),
+           let input = try? AVCaptureDeviceInput(device: mic), session.canAddInput(input) {
+            session.addInput(input); audioInput = input
+        }
+        let attached = session.outputs.contains(movieOutput) || {
+            guard session.canAddOutput(movieOutput) else { return false }
+            session.addOutput(movieOutput); return true
+        }()
+        session.commitConfiguration()
+        guard attached, let connection = movieOutput.connection(with: .video) else {
+            return finishWithoutVideo("Video isn't available with this camera.")
+        }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = device.position == .front
+        }
+        let angle = rotation?.videoRotationAngleForHorizonLevelCapture ?? Self.portraitAngle
+        if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
+        if connection.isVideoStabilizationSupported { connection.preferredVideoStabilizationMode = .auto }
+        if stopRequested { return finishWithoutVideo(nil) }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Silver-\(UUID().uuidString).mov")
+        movieOutput.startRecording(to: url, recordingDelegate: self)
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
+        publish { $0.recordingStartedAt = Date() }
+        if stopRequested { output.stopRecording() }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo url: URL, from connections: [AVCaptureConnection], error: Error?) {
+        // A recording that hits a limit still finishes the file; only a missing file is a failure.
+        let finished = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? (error == nil)
+        sessionQueue.async { [weak self] in self?.detachMovieOutput() }
+        guard finished, FileManager.default.fileExists(atPath: url.path) else {
+            try? FileManager.default.removeItem(at: url)
+            return publishVideoResult(false, "The video couldn't be recorded.")
+        }
+        Task { [weak self] in
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard status == .authorized || status == .limited else {
+                try? FileManager.default.removeItem(at: url)
+                self?.publishVideoResult(false, "Allow Silver to add to your photo library in Settings to keep videos.")
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    let request = PHAssetCreationRequest.forAsset()
+                    let options = PHAssetResourceCreationOptions()
+                    options.shouldMoveFile = true
+                    request.addResource(with: .video, fileURL: url, options: options)
+                }
+                self?.publishVideoResult(true, nil)
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                self?.publishVideoResult(false, "The video couldn't be saved to your photo library.")
+            }
+        }
+    }
+
+    /// Session queue.
+    private func finishWithoutVideo(_ reason: String?) {
+        detachMovieOutput()
+        publishVideoResult(false, reason)
+    }
+
+    private func publishVideoResult(_ saved: Bool, _ reason: String?) {
+        publish { e in
+            e.isRecording = false; e.recordingStartedAt = nil
+            e.onVideoFinished?(saved, reason)
+        }
+    }
+
+    /// Takes the movie output and microphone off again, so photographs get ProRAW and full quality
+    /// back. Session queue.
+    private func detachMovieOutput() {
+        guard session.outputs.contains(movieOutput) || audioInput != nil else { return }
+        session.beginConfiguration()
+        if session.outputs.contains(movieOutput) { session.removeOutput(movieOutput) }
+        if let audioInput { session.removeInput(audioInput); self.audioInput = nil }
+        session.commitConfiguration()
+        if photoOutput.isAppleProRAWSupported { photoOutput.isAppleProRAWEnabled = true }
+        orientViewfinder(front: device?.position == .front)
     }
 }
 

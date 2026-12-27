@@ -57,6 +57,10 @@ final class CameraModel: ObservableObject {
         renderer.onPoseFrame = { [poses] buffer in poses.track(buffer) }
         poses.onShoot = { [weak self] in self?.shutterPressed() }
         engine.onShutter = { [weak self] in self?.flashShutter(); self?.poses.photographTaken() }
+        engine.onVideoFinished = { [weak self] saved, reason in
+            if saved { Haptics.success(); self?.toast = "Video saved to your photo library." }
+            else if let reason { Haptics.warning(); self?.toast = reason }
+        }
         poses.$pose.map { $0 != nil }.removeDuplicates()
             .sink { [renderer] on in renderer.poseEvery = on ? 6 : 0 }
             .store(in: &bag)
@@ -187,6 +191,20 @@ final class CameraModel: ObservableObject {
     var captureMode: CaptureMode { CapturePlanner.usableMode(settings.captureMode, capabilities: engine.capabilities) }
 
     var plan: CapturePlan { engine.plan(for: captureMode, lowLight: lowLight) }
+
+    /// Capture was held: start a video, as the built-in camera does. A running timer is cancelled.
+    func holdBegan() {
+        countdown = nil
+        Haptics.tap()
+        engine.startRecording()
+    }
+
+    /// Capture was let go after a hold: finish the video.
+    func holdEnded() {
+        guard engine.isRecording else { return }
+        Haptics.tap()
+        engine.stopRecording()
+    }
 
     private func flashShutter() {
         Haptics.shutter()

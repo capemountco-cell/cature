@@ -63,6 +63,7 @@ targets:
           - arm64
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Silver uses the camera to take photographs.
+        NSMicrophoneUsageDescription: Silver records sound with the videos you take by holding Capture.
         NSPhotoLibraryAddUsageDescription: Silver saves the photographs you export to your photo library.
         NSPhotoLibraryUsageDescription: Silver imports the photographs you choose so you can develop them with its film profiles.
         NSLocalNetworkUsageDescription: Silver sends your photographs to the Mac you paired, over your own network, so you can free up this iPhone.
